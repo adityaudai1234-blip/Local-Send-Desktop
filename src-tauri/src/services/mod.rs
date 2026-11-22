@@ -8,6 +8,7 @@ use crate::models::{DeviceType, LocalDeviceInfo, NetworkInterfaceInfo, Platform}
 use crate::networking::ConnectionManager;
 use crate::notifications::NotificationManager;
 use crate::pairing::HandshakeManager;
+use crate::preferences::PreferencesManager;
 use crate::privacy::PrivacyManager;
 use crate::security::{IdentityManager, KeyManager, SecureSessionManager};
 use crate::transfers::TransferManager;
@@ -28,6 +29,7 @@ pub struct AppState {
     pub security_audit: Arc<SecurityAuditLogger>,
     pub secure_session_manager: Arc<SecureSessionManager>,
     pub privacy_manager: Arc<PrivacyManager>,
+    pub preferences_manager: Arc<PreferencesManager>,
 }
 
 impl AppState {
@@ -55,6 +57,7 @@ impl AppState {
             Arc::clone(&security_repo),
             Arc::clone(&security_audit),
         ));
+        let preferences_manager = Arc::new(PreferencesManager::new(Arc::clone(&security_repo)));
         let secure_session_manager = Arc::new(SecureSessionManager::new(Arc::clone(&security_audit)));
 
         let local_device = LocalDeviceInfo {
@@ -83,7 +86,11 @@ impl AppState {
                 }),
         );
         let notif_mgr = Arc::new(NotificationManager::new());
-        notif_mgr.set_enabled(privacy_manager.get_settings().notifications_enabled);
+        let mut notif_settings = preferences_manager.get_notification_settings();
+        if !privacy_manager.get_settings().notifications_enabled {
+            notif_settings.enabled = false;
+        }
+        notif_mgr.set_settings(notif_settings);
 
         let transfer_mgr = Arc::new(TransferManager::new(
             conn_mgr.clone(),
@@ -108,6 +115,7 @@ impl AppState {
             security_audit,
             secure_session_manager,
             privacy_manager,
+            preferences_manager,
         }
     }
 

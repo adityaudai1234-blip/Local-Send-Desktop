@@ -9,53 +9,44 @@ import {
   ShieldCheck,
   Link,
   Activity,
+  UploadCloud,
 } from 'lucide-react';
 import { useDeviceStore } from '../../stores/deviceStore';
 import { useConnectionStore } from '../../stores/connectionStore';
 import { usePairingStore } from '../../stores/pairingStore';
+import { useTransferStore } from '../../stores/transferStore';
+import { useAppStore } from '../../stores/appStore';
 import { DiscoveredDevice } from '../../types/device';
 import { PlatformIcon } from '../common/PlatformIcon';
 import { formatRelativeTime } from '../../utils/formatters';
-import { DeviceDetailsModal } from '../devices/DeviceDetailsModal';
 import { ConnectionDetailsModal } from '../networking/ConnectionDetailsModal';
+import { DropConfirmModal, DropPayloadPreview } from '../devices/DropConfirmModal';
+import { extractDroppedItems } from '../../utils/dropScanner';
+import { StatusIndicator } from '../ui';
 
 interface NearbyDevicesGridProps {
   onSendFilesToDevice: (device: DiscoveredDevice) => void;
   onOpenManualAdd: () => void;
+  onNavigateToTransfers?: () => void;
 }
 
 export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
   onSendFilesToDevice,
   onOpenManualAdd,
+  onNavigateToTransfers,
 }) => {
-  const {
-    discoveredDevices,
-    discoveryState,
-    isSearching,
-    refreshDevices,
-  } = useDeviceStore();
-
-  const {
-    connections,
-    connectDevice,
-    disconnectDevice,
-    selectedConnection,
-    setSelectedConnection,
-  } = useConnectionStore();
-
+  const { discoveredDevices, discoveryState, isSearching, refreshDevices } = useDeviceStore();
+  const { connections, connectDevice, disconnectDevice, selectedConnection, setSelectedConnection } =
+    useConnectionStore();
   const { trustedDevices } = usePairingStore();
+  const { addFiles, addScannedFolder, startTransferToDevices, isLoading } = useTransferStore();
+  const { setSelectedDeviceDetailsId } = useAppStore();
 
-  const [activeModalDevice, setActiveModalDevice] = useState<DiscoveredDevice | null>(null);
+  const [dragHoverDeviceId, setDragHoverDeviceId] = useState<string | null>(null);
+  const [dropPayload, setDropPayload] = useState<DropPayloadPreview | null>(null);
 
-  // Check if a device is trusted
-  const isDeviceTrusted = (deviceId: string) => {
-    return trustedDevices.some((d) => d.deviceId === deviceId);
-  };
-
-  // Get active connection for a device if exists
-  const getDeviceConnection = (deviceId: string) => {
-    return connections[deviceId] || null;
-  };
+  const isDeviceTrusted = (deviceId: string) => trustedDevices.some((d) => d.deviceId === deviceId);
+  const getDeviceConnection = (deviceId: string) => connections[deviceId] || null;
 
   const handleToggleConnection = async (device: DiscoveredDevice) => {
     const existing = getDeviceConnection(device.id);
@@ -72,26 +63,53 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
     }
   };
 
+  const handleDeviceDrop = async (e: React.DragEvent, device: DiscoveredDevice) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragHoverDeviceId(null);
+
+    const extracted = await extractDroppedItems(e.dataTransfer);
+    if (extracted.files.length === 0 && extracted.folders.length === 0) return;
+
+    setDropPayload({
+      device,
+      files: extracted.files,
+      folders: extracted.folders,
+    });
+  };
+
+  const handleConfirmDropSend = async () => {
+    if (!dropPayload) return;
+    if (dropPayload.files.length > 0) {
+      await addFiles(dropPayload.files);
+    }
+    for (const folder of dropPayload.folders) {
+      await addScannedFolder(folder);
+    }
+    await startTransferToDevices([dropPayload.device]);
+    setDropPayload(null);
+    onNavigateToTransfers?.();
+  };
+
   return (
     <>
       <div className="space-y-4">
         {/* Section Header */}
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
               Nearby Devices
             </h3>
-            {/* Automatic discovery indicator */}
-            <div className="flex items-center gap-1.5 text-xs text-neutral-500">
-              <span className={`w-2 h-2 rounded-full ${discoveryState.isActive ? 'bg-cyan-500 animate-ping' : 'bg-neutral-400'}`} />
-              <span className="font-mono text-[11px] text-neutral-600 dark:text-neutral-400">
-                {discoveryState.isActive ? 'Scanning LAN' : 'Scan Paused'}
-              </span>
-            </div>
+            <StatusIndicator
+              status={discoveryState.isActive ? 'connecting' : 'offline'}
+              label={discoveryState.isActive ? 'Scanning LAN' : 'Scan Paused'}
+              pulse={discoveryState.isActive}
+            />
           </div>
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => refreshDevices()}
               disabled={isSearching}
               className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors disabled:opacity-50"
@@ -101,6 +119,7 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={onOpenManualAdd}
               className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
             >
@@ -110,7 +129,7 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
           </div>
         </div>
 
-        {/* Searching Loading State Banner (if searching & no devices yet) */}
+        {/* Searching Loading State */}
         {isSearching && discoveredDevices.length === 0 && (
           <div className="p-8 rounded-xl border border-dashed border-neutral-300 dark:border-neutral-800 flex flex-col items-center justify-center text-center">
             <Search className="w-8 h-8 text-cyan-500 animate-pulse mb-3" />
@@ -137,12 +156,14 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
             </p>
             <div className="flex items-center gap-3 mt-4">
               <button
+                type="button"
                 onClick={() => refreshDevices()}
                 className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors"
               >
                 Scan Network
               </button>
               <button
+                type="button"
                 onClick={onOpenManualAdd}
                 className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
               >
@@ -161,16 +182,37 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
               const isConnected = conn?.state === 'connected';
               const isConnecting = conn?.state === 'connecting' || conn?.state === 'authenticating';
               const isReconnecting = conn?.state === 'reconnecting';
+              const isDragTarget = dragHoverDeviceId === device.id;
 
               return (
                 <div
                   key={device.id}
-                  className={`group p-4 rounded-xl border transition-all flex flex-col justify-between ${
-                    isConnected
-                      ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/10'
-                      : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/70 hover:border-neutral-300 dark:hover:border-neutral-700'
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragHoverDeviceId !== device.id) setDragHoverDeviceId(device.id);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragHoverDeviceId((prev) => (prev === device.id ? null : prev));
+                  }}
+                  onDrop={(e) => handleDeviceDrop(e, device)}
+                  className={`relative group p-4 rounded-xl border transition-all flex flex-col justify-between ${
+                    isDragTarget
+                      ? 'border-cyan-500 ring-2 ring-cyan-500/30 bg-cyan-500/10'
+                      : isConnected
+                        ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/10'
+                        : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/70 hover:border-neutral-300 dark:hover:border-neutral-700'
                   }`}
                 >
+                  {isDragTarget && (
+                    <div className="mb-2 p-2 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-medium text-cyan-700 dark:text-cyan-300 flex items-center gap-1.5">
+                      <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                      <span>Drop to send to {device.name}</span>
+                    </div>
+                  )}
+
                   <div>
                     {/* Top card bar */}
                     <div className="flex items-start justify-between mb-3">
@@ -183,36 +225,37 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {/* Live Connection / Trust Status Badges */}
                         {isConnected ? (
-                          <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-100/70 dark:bg-emerald-900/40 px-2 py-0.5 rounded-md">
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            Connected {conn.latencyMs ? `(${conn.latencyMs}ms)` : ''}
+                            Connected {conn.latencyMs ? `${conn.latencyMs}ms` : ''}
                           </span>
                         ) : isConnecting ? (
-                          <span className="flex items-center gap-1 text-[11px] font-medium text-cyan-600 dark:text-cyan-400 bg-cyan-100/70 dark:bg-cyan-900/40 px-2 py-0.5 rounded-md">
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
                             <RefreshCw className="w-2.5 h-2.5 animate-spin" />
                             Connecting
                           </span>
                         ) : isReconnecting ? (
-                          <span className="flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400 bg-amber-100/70 dark:bg-amber-900/40 px-2 py-0.5 rounded-md">
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
                             <Activity className="w-2.5 h-2.5 animate-pulse" />
-                            Backoff retry
+                            Reconnecting
                           </span>
                         ) : trusted ? (
-                          <span className="flex items-center gap-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-300 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-md">
-                            <ShieldCheck className="w-3 h-3 text-emerald-500" />
-                            Paired
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-300">
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                            Trusted
                           </span>
                         ) : (
-                          <span className="flex items-center gap-1 text-[11px] font-medium text-neutral-500 bg-neutral-100 dark:bg-neutral-800/80 px-2 py-0.5 rounded-md">
+                          <span className="text-[11px] font-medium text-neutral-500">
                             Discovered
                           </span>
                         )}
 
                         <button
-                          onClick={() => setActiveModalDevice(device)}
+                          type="button"
+                          onClick={() => setSelectedDeviceDetailsId(device.id)}
                           className="p-1 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                          aria-label={`View details for ${device.name}`}
                           title="View device details"
                         >
                           <MoreVertical className="w-3.5 h-3.5" />
@@ -221,16 +264,22 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
                     </div>
 
                     {/* Device Name & Platform */}
-                    <h4 className="text-sm font-semibold text-neutral-900 dark:text-white truncate">
-                      {device.name}
-                    </h4>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
-                      {device.deviceModel}
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDeviceDetailsId(device.id)}
+                      className="text-left w-full group/name"
+                    >
+                      <h4 className="text-sm font-semibold text-neutral-900 dark:text-white truncate group-hover/name:text-cyan-600 dark:group-hover/name:text-cyan-400 transition-colors">
+                        {device.name}
+                      </h4>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                        {device.deviceModel}
+                      </p>
+                    </button>
 
                     {/* IP Address and Last Seen */}
                     <div className="mt-3 pt-3 border-t border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between text-xs">
-                      <span className="font-mono text-neutral-600 dark:text-neutral-400 text-[11px]">
+                      <span className="font-mono tabular-nums text-neutral-600 dark:text-neutral-400 text-[11px]">
                         {device.ipAddress}:{device.port}
                       </span>
                       <span className="text-[11px] text-neutral-400">
@@ -241,18 +290,18 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
 
                   {/* Actions Bar */}
                   <div className="mt-4 pt-2 border-t border-neutral-100 dark:border-neutral-800 flex items-center gap-2">
-                    {/* Primary Share Action */}
                     <button
+                      type="button"
                       onClick={() => onSendFilesToDevice(device)}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors shadow-xs"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      <span>Beam File</span>
+                      <span>Send Files</span>
                     </button>
 
-                    {/* Connect / Inspect Link Button */}
                     {isConnected ? (
                       <button
+                        type="button"
                         onClick={() => setSelectedConnection(conn)}
                         className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors flex items-center gap-1"
                         title="View Live Network Metrics"
@@ -262,6 +311,7 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
                       </button>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => handleToggleConnection(device)}
                         disabled={isConnecting}
                         className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors flex items-center gap-1"
@@ -279,11 +329,12 @@ export const NearbyDevicesGrid: React.FC<NearbyDevicesGridProps> = ({
         )}
       </div>
 
-      <DeviceDetailsModal
-        device={activeModalDevice}
-        isOpen={!!activeModalDevice}
-        onClose={() => setActiveModalDevice(null)}
-        onSendFiles={onSendFilesToDevice}
+      {/* Drop onto Device Confirmation */}
+      <DropConfirmModal
+        payload={dropPayload}
+        isSending={isLoading}
+        onConfirm={handleConfirmDropSend}
+        onCancel={() => setDropPayload(null)}
       />
 
       {/* Connection Telemetry Modal */}

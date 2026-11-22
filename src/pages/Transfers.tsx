@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Pause,
   Play,
@@ -17,6 +17,10 @@ import {
   Wifi,
   Cpu,
   SlidersHorizontal,
+  ExternalLink,
+  FileText,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import { useTransferStore } from '../stores/transferStore';
 import { usePerformanceStore } from '../stores/performanceStore';
@@ -24,11 +28,18 @@ import { formatBytes, formatChunkSize, formatEta, formatSpeed } from '../utils/f
 import { TransferDetailsModal } from '../components/transfers/TransferDetailsModal';
 import { IncomingTransferModal } from '../components/transfers/IncomingTransferModal';
 import { ThroughputGraph } from '../components/transfers/ThroughputGraph';
+import { Button, Dropdown, EmptyState, PageHeader, ProgressBar, Tabs } from '../components/ui';
+import { tauriBridge } from '../services/tauriBridge';
 import { TransferPriority } from '../types/transfer';
+
+type TransferStatusTab = 'all' | 'active' | 'queued' | 'completed' | 'failed';
+const INITIAL_VISIBLE_LIMIT = 25;
 
 export const Transfers: React.FC = () => {
   const {
     transfers,
+    historySessions,
+    downloadDirectory,
     queueItems,
     backgroundStatus,
     recoverableTransfers,
@@ -48,6 +59,7 @@ export const Transfers: React.FC = () => {
     clearAllHistory,
     openTransferDetailsById,
     simulateIncomingProposal,
+    showNotification,
   } = useTransferStore();
 
   const {
@@ -65,7 +77,10 @@ export const Transfers: React.FC = () => {
     clearGraphHistory,
   } = usePerformanceStore();
 
-  const [filter, setFilter] = useState<'all' | 'active' | 'incoming' | 'outgoing' | 'completed' | 'failed'>('all');
+  const [filter, setFilter] = useState<TransferStatusTab>('all');
+  const [directionFilter, setDirectionFilter] = useState<'all' | 'outgoing' | 'incoming'>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_LIMIT);
   const [optimizing, setOptimizing] = useState(false);
 
   useEffect(() => {
@@ -75,24 +90,111 @@ export const Transfers: React.FC = () => {
     refreshPerformance();
   }, [loadQueue, loadBackgroundStatus, loadRecoverableTransfers, refreshPerformance]);
 
-  const queuePosMap = new Map(queueItems.map((q) => [q.transferId, q.queuePosition]));
+  const queuePosMap = useMemo(
+    () => new Map(queueItems.map((q) => [q.transferId, q.queuePosition])),
+    [queueItems]
+  );
 
-  const filteredTransfers = transfers.filter((t) => {
-    if (filter === 'active') {
-      return ['transferring', 'queued', 'paused', 'waiting_for_approval', 'preparing', 'connecting'].includes(t.status);
-    }
-    if (filter === 'incoming') return t.direction === 'incoming';
-    if (filter === 'outgoing') return t.direction === 'outgoing';
-    if (filter === 'completed') return t.status === 'completed';
-    if (filter === 'failed') return t.status === 'failed' || t.status === 'cancelled';
-    return true;
-  });
+  const filteredTransfers = useMemo(() => {
+    return transfers.filter((t) => {
+      if (directionFilter !== 'all' && t.direction !== directionFilter) {
+        return false;
+      }
+      if (filter === 'active') {
+        return ['transferring', 'paused', 'waiting_for_approval', 'preparing', 'connecting'].includes(
+          t.status
+        );
+      }
+      if (filter === 'queued') {
+        return t.status === 'queued';
+      }
+      if (filter === 'completed') return t.status === 'completed';
+      if (filter === 'failed') return t.status === 'failed' || t.status === 'cancelled';
+      return true;
+    });
+  }, [transfers, filter, directionFilter]);
+
+  const visibleTransfers = useMemo(
+    () => filteredTransfers.slice(0, visibleLimit),
+    [filteredTransfers, visibleLimit]
+  );
 
   const activeCount = transfers.filter((t) =>
     ['transferring', 'queued', 'paused', 'waiting_for_approval', 'preparing'].includes(t.status)
   ).length;
+  const queuedCount = transfers.filter((t) => t.status === 'queued').length;
+  const completedCount = transfers.filter((t) => t.status === 'completed').length;
+  const failedCount = transfers.filter((t) => t.status === 'failed' || t.status === 'cancelled').length;
   const pausedCount = transfers.filter((t) => t.status === 'paused').length;
-  const transferringCount = transfers.filter((t) => t.status === 'transferring' || t.status === 'queued').length;
+  const transferringCount = transfers.filter(
+    (t) => t.status === 'transferring' || t.status === 'queued'
+  ).length;
+
+  const allVisibleSelected =
+    visibleTransfers.length > 0 && visibleTransfers.every((t) => selectedIds.has(t.id));
+
+  const toggleSelectItem = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(visibleTransfers.map((t) => t.id)));
+    }
+  };
+
+  const selectedTransfers = transfers.filter((t) => selectedIds.has(t.id));
+
+  const handleBulkPause = async () => {
+    for (const item of selectedTransfers) {
+      if (item.status === 'transferring' || item.status === 'queued') {
+        await pauseTransfer(item.id);
+      }
+    }
+    setSelectedIds(new Set());
+  };
+
+  const handleBulkResume = async () => {
+    for (const item of selectedTransfers) {
+      if (item.status === 'paused') {
+        await resumeTransfer(item.id);
+      }
+    }
+    setSelectedIds(new Set());
+  };
+
+  const handleBulkCancel = async () => {
+    for (const item of selectedTransfers) {
+      if (!['completed', 'failed', 'cancelled'].includes(item.status)) {
+        await cancelTransfer(item.id);
+      }
+    }
+    setSelectedIds(new Set());
+  };
+
+  const handleOpenFile = async (itemId: string) => {
+    const target = transfers.find((t) => t.id === itemId);
+    if (!target) return;
+    const session = historySessions.find((s) => s.transferId === itemId);
+    const base = session?.destinationDirectory || downloadDirectory || '~/Downloads/BeamDrop';
+    const filePath = target.isFolder ? base : `${base}/${target.name}`;
+    await tauriBridge.openReceivedFile(filePath);
+    showNotification('info', 'Opening Item', target.name);
+  };
+
+  const handleRevealFolder = async (itemId: string) => {
+    const session = historySessions.find((s) => s.transferId === itemId);
+    await tauriBridge.revealReceivedFile(
+      session?.destinationDirectory || downloadDirectory || '~/Downloads/BeamDrop'
+    );
+  };
 
   const handleOptimizeQueue = async () => {
     setOptimizing(true);
@@ -112,70 +214,67 @@ export const Transfers: React.FC = () => {
         : 'text-emerald-600 dark:text-emerald-400';
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
-      {/* Header and Controls */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">
-            Transfer Queue &amp; Performance Monitor
-          </h2>
-          <p className="text-xs text-neutral-500">
-            Adaptive chunking, anti-starvation queue scheduling, real-time throughput metrics, and interrupted session recovery.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={simulateIncomingProposal}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
-            title="Simulate receiving an incoming folder transfer request"
-          >
-            <Radio className="w-3.5 h-3.5 text-cyan-500" />
-            <span>Simulate Incoming</span>
-          </button>
-
-          {transferringCount > 0 && (
-            <button
-              onClick={pauseAllTransfers}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
+    <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      <PageHeader
+        title="Transfer Queue & Performance Monitor"
+        description="Adaptive chunking, anti-starvation queue scheduling, batch controls, real-time throughput metrics, and session recovery."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Radio className="w-3.5 h-3.5 text-cyan-500" />}
+              onClick={simulateIncomingProposal}
             >
-              <Pause className="w-3.5 h-3.5" />
-              <span>Pause All</span>
-            </button>
-          )}
+              Simulate Incoming
+            </Button>
 
-          {pausedCount > 0 && (
-            <button
-              onClick={resumeAllTransfers}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/30 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/30 transition-colors"
+            {transferringCount > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Pause className="w-3.5 h-3.5 text-amber-500" />}
+                onClick={pauseAllTransfers}
+              >
+                Pause All
+              </Button>
+            )}
+
+            {pausedCount > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Play className="w-3.5 h-3.5 text-cyan-500" />}
+                onClick={resumeAllTransfers}
+              >
+                Resume All ({pausedCount})
+              </Button>
+            )}
+
+            {activeCount > 0 && (
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={cancelAllTransfers}
+              >
+                Cancel All ({activeCount})
+              </Button>
+            )}
+
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+              onClick={clearAllHistory}
             >
-              <Play className="w-3.5 h-3.5" />
-              <span>Resume All ({pausedCount})</span>
-            </button>
-          )}
-
-          {activeCount > 0 && (
-            <button
-              onClick={cancelAllTransfers}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-            >
-              Cancel All ({activeCount})
-            </button>
-          )}
-
-          <button
-            onClick={clearAllHistory}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-colors"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Clear Completed</span>
-          </button>
-        </div>
-      </div>
+              Clear Completed
+            </Button>
+          </>
+        }
+      />
 
       {/* Phase 7: Network Performance & Transfer Performance Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Network Performance Card */}
         <section className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/70 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -218,15 +317,16 @@ export const Transfers: React.FC = () => {
 
           <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 font-mono tabular-nums">
             <span>
-              Interface: {networkThroughput?.interfaceIp || '127.0.0.1'} · {networkThroughput?.activeConnections ?? 0} peer(s)
+              Interface: {networkThroughput?.interfaceIp || '127.0.0.1'} ·{' '}
+              {networkThroughput?.activeConnections ?? 0} peer(s)
             </span>
             <span>
-              TX {formatBytes(networkThroughput?.totalTxBytes ?? 0)} / RX {formatBytes(networkThroughput?.totalRxBytes ?? 0)}
+              TX {formatBytes(networkThroughput?.totalTxBytes ?? 0)} / RX{' '}
+              {formatBytes(networkThroughput?.totalRxBytes ?? 0)}
             </span>
           </div>
         </section>
 
-        {/* Transfer Performance Card */}
         <section className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/70 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -237,7 +337,10 @@ export const Transfers: React.FC = () => {
             </div>
             <span className="text-xs font-mono tabular-nums text-neutral-500">
               {optimizationSettings.adaptiveChunkingEnabled ? 'Adaptive' : 'Fixed'} ·{' '}
-              {formatChunkSize(performanceMetrics?.currentChunkSizeBytes ?? optimizationSettings.defaultChunkSizeKb * 1024)}
+              {formatChunkSize(
+                performanceMetrics?.currentChunkSizeBytes ??
+                  optimizationSettings.defaultChunkSizeKb * 1024
+              )}
             </span>
           </div>
 
@@ -245,7 +348,8 @@ export const Transfers: React.FC = () => {
             <div>
               <span className="text-neutral-500 block">Active / Queued</span>
               <span className="font-mono tabular-nums text-sm font-semibold text-neutral-900 dark:text-white">
-                {performanceMetrics?.activeTransfers ?? 0} / {performanceMetrics?.queuedTransfers ?? 0}
+                {performanceMetrics?.activeTransfers ?? 0} /{' '}
+                {performanceMetrics?.queuedTransfers ?? 0}
               </span>
             </div>
             <div>
@@ -270,10 +374,13 @@ export const Transfers: React.FC = () => {
 
           <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 font-mono tabular-nums">
             <span>
-              Slots {resourceUsage?.activeConcurrentTransfers ?? 0}/{resourceUsage?.maxConcurrentTransfers ?? optimizationSettings.maxConcurrentTransfers} · Handles {resourceUsage?.activeFileHandles ?? 0}
+              Slots {resourceUsage?.activeConcurrentTransfers ?? 0}/
+              {resourceUsage?.maxConcurrentTransfers ?? optimizationSettings.maxConcurrentTransfers}{' '}
+              · Handles {resourceUsage?.activeFileHandles ?? 0}
             </span>
             <span>
-              {diskThroughput?.availableDiskBytes !== null && diskThroughput?.availableDiskBytes !== undefined
+              {diskThroughput?.availableDiskBytes !== null &&
+              diskThroughput?.availableDiskBytes !== undefined
                 ? `Free Disk ${formatBytes(diskThroughput.availableDiskBytes)}`
                 : `Write Buffer ${formatChunkSize(diskThroughput?.writeBufferSizeBytes ?? 262144)}`}
             </span>
@@ -295,25 +402,31 @@ export const Transfers: React.FC = () => {
       )}
 
       {/* Background Queue & Tray Banner */}
-      {backgroundStatus && (backgroundStatus.activeTransfersCount > 0 || backgroundStatus.pausedTransfersCount > 0) && (
-        <div className="p-3.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5">
-            <HardDriveDownload className="w-4 h-4 text-cyan-500 shrink-0" />
-            <div>
-              <span className="font-semibold text-neutral-900 dark:text-white">
-                Background Transfer Engine Active
-              </span>
-              <span className="text-neutral-500 ml-2">
-                {backgroundStatus.activeTransfersCount} active · {backgroundStatus.pausedTransfersCount} paused ·{' '}
-                <span className="font-mono tabular-nums">{formatSpeed(backgroundStatus.totalTransferSpeedBps)}</span> total throughput
-              </span>
+      {backgroundStatus &&
+        (backgroundStatus.activeTransfersCount > 0 ||
+          backgroundStatus.pausedTransfersCount > 0) && (
+          <div className="p-3.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5">
+              <HardDriveDownload className="w-4 h-4 text-cyan-500 shrink-0" />
+              <div>
+                <span className="font-semibold text-neutral-900 dark:text-white">
+                  Background Transfer Engine Active
+                </span>
+                <span className="text-neutral-500 ml-2">
+                  {backgroundStatus.activeTransfersCount} active ·{' '}
+                  {backgroundStatus.pausedTransfersCount} paused ·{' '}
+                  <span className="font-mono tabular-nums">
+                    {formatSpeed(backgroundStatus.totalTransferSpeedBps)}
+                  </span>{' '}
+                  total throughput
+                </span>
+              </div>
             </div>
+            <span className="text-[11px] font-mono text-cyan-600 dark:text-cyan-400">
+              System Tray Synced While App Runs
+            </span>
           </div>
-          <span className="text-[11px] font-mono text-cyan-600 dark:text-cyan-400">
-            System Tray Synced
-          </span>
-        </div>
-      )}
+        )}
 
       {/* Phase 7: Transfer Queue Overview Table */}
       {queueItems.length > 0 && (
@@ -325,18 +438,19 @@ export const Transfers: React.FC = () => {
                 Transfer Queue Overview
               </span>
               <span className="text-neutral-500 font-mono tabular-nums">
-                · {queueItems.length} scheduled · {queueMetrics?.starvationBoostsApplied ?? 0} anti-starvation boosts
+                · {queueItems.length} scheduled · {queueMetrics?.starvationBoostsApplied ?? 0}{' '}
+                anti-starvation boosts
               </span>
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              size="sm"
+              loading={optimizing}
               onClick={handleOptimizeQueue}
-              disabled={optimizing}
-              className="px-3 py-1 text-xs font-medium rounded-lg border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors disabled:opacity-50"
             >
-              {optimizing ? 'Optimizing...' : 'Optimize Queue'}
-            </button>
+              Optimize Queue
+            </Button>
           </div>
 
           <div className="overflow-x-auto">
@@ -371,14 +485,28 @@ export const Transfers: React.FC = () => {
                       {formatBytes(q.totalBytes)}
                     </td>
                     <td className="py-2.5 px-4 capitalize font-medium text-neutral-700 dark:text-neutral-300">
-                      {q.priority}
+                      <select
+                        aria-label={`Priority for ${q.rootName}`}
+                        value={q.priority}
+                        onChange={(e) =>
+                          changeTransferPriority(q.transferId, e.target.value as TransferPriority)
+                        }
+                        className="px-2 py-0.5 rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-xs"
+                      >
+                        <option value="low">Low</option>
+                        <option value="normal">Normal</option>
+                        <option value="high">High</option>
+                      </select>
                     </td>
                     <td className="py-2.5 px-4 capitalize text-neutral-600 dark:text-neutral-400">
                       {q.status.replace(/_/g, ' ')}
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums text-neutral-500">
                       {q.status === 'transferring'
-                        ? formatEta(q.estimatedSecondsRemaining, q.estimatedSecondsRemaining !== undefined)
+                        ? formatEta(
+                            q.estimatedSecondsRemaining,
+                            q.estimatedSecondsRemaining !== undefined
+                          )
                         : '—'}
                     </td>
                   </tr>
@@ -409,27 +537,32 @@ export const Transfers: React.FC = () => {
                 className="p-3 rounded-lg bg-white/80 dark:bg-neutral-900/70 border border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
               >
                 <div className="min-w-0">
-                  <p className="font-semibold text-neutral-900 dark:text-white truncate">{rec.rootName}</p>
+                  <p className="font-semibold text-neutral-900 dark:text-white truncate">
+                    {rec.rootName}
+                  </p>
                   <p className="text-[11px] text-neutral-500 font-mono tabular-nums">
-                    Peer: {rec.peerDeviceName} · {formatBytes(rec.bytesTransferred)} / {formatBytes(rec.totalBytes)} · {rec.reason}
+                    Peer: {rec.peerDeviceName} · {formatBytes(rec.bytesTransferred)} /{' '}
+                    {formatBytes(rec.totalBytes)} · {rec.reason}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {rec.canResume && (
-                    <button
+                    <Button
+                      size="sm"
+                      variant="primary"
                       onClick={() => recoverTransfer(rec.transferId, false)}
-                      className="px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-500 font-medium transition-colors"
                     >
                       Resume Session
-                    </button>
+                    </Button>
                   )}
                   {rec.canRetryFresh && (
-                    <button
+                    <Button
+                      size="sm"
+                      variant="outline"
                       onClick={() => recoverTransfer(rec.transferId, true)}
-                      className="px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 font-medium transition-colors"
                     >
                       Retry Fresh
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -438,43 +571,85 @@ export const Transfers: React.FC = () => {
         </div>
       )}
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-neutral-100 dark:bg-neutral-900 rounded-lg w-fit border border-neutral-200/60 dark:border-neutral-800 text-xs">
-        {(['all', 'active', 'outgoing', 'incoming', 'completed', 'failed'] as const).map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setFilter(tab)}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors capitalize ${
-              filter === tab
-                ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
-            }`}
-          >
-            {tab}
-            {tab === 'active' && activeCount > 0 && (
-              <span className="ml-1.5 font-mono tabular-nums text-cyan-600 dark:text-cyan-400">
-                ({activeCount})
-              </span>
+      {/* Filter Tabs + Multi-Select Toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs
+            ariaLabel="Filter transfers by status"
+            activeId={filter}
+            onChange={(id) => {
+              setFilter(id as TransferStatusTab);
+              setSelectedIds(new Set());
+              setVisibleLimit(INITIAL_VISIBLE_LIMIT);
+            }}
+            tabs={[
+              { id: 'all', label: 'All', count: transfers.length },
+              { id: 'active', label: 'Active', count: activeCount },
+              { id: 'queued', label: 'Queued', count: queuedCount },
+              { id: 'completed', label: 'Completed', count: completedCount },
+              { id: 'failed', label: 'Failed', count: failedCount },
+            ]}
+          />
+
+          <Dropdown
+            ariaLabel="Filter by direction"
+            value={directionFilter}
+            onChange={(v) => setDirectionFilter(v as 'all' | 'outgoing' | 'incoming')}
+            options={[
+              { value: 'all', label: 'All Directions' },
+              { value: 'outgoing', label: 'Outgoing' },
+              { value: 'incoming', label: 'Incoming' },
+            ]}
+          />
+        </div>
+
+        {/* Batch Action Controls */}
+        {visibleTransfers.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={toggleSelectAllVisible}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800"
+            >
+              {allVisibleSelected ? (
+                <CheckSquare className="w-3.5 h-3.5 text-cyan-500" />
+              ) : (
+                <Square className="w-3.5 h-3.5 text-neutral-400" />
+              )}
+              <span>{allVisibleSelected ? 'Deselect All' : 'Select All'}</span>
+            </button>
+
+            {selectedIds.size > 0 && (
+              <>
+                <span className="font-mono text-[11px] text-neutral-500">
+                  {selectedIds.size} selected
+                </span>
+                <Button size="sm" variant="outline" onClick={handleBulkPause}>
+                  Pause Selected
+                </Button>
+                <Button size="sm" variant="outline" onClick={handleBulkResume}>
+                  Resume Selected
+                </Button>
+                <Button size="sm" variant="danger" onClick={handleBulkCancel}>
+                  Cancel Selected
+                </Button>
+              </>
             )}
-          </button>
-        ))}
+          </div>
+        )}
       </div>
 
       {/* Transfers List */}
       <div className="space-y-3">
         {filteredTransfers.length === 0 ? (
-          <div className="p-16 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-900/20 text-center">
-            <CheckCircle2 className="w-8 h-8 text-neutral-400 mx-auto mb-2" />
-            <h4 className="text-sm font-semibold text-neutral-900 dark:text-white">
-              No transfers in this view
-            </h4>
-            <p className="text-xs text-neutral-500 mt-1 max-w-sm mx-auto">
-              Drop files or folders on the Dashboard, or click &ldquo;Simulate Incoming&rdquo; above to test transmission.
-            </p>
-          </div>
+          <EmptyState
+            icon={<CheckCircle2 className="w-5 h-5" />}
+            title="No transfers in this view"
+            description="Drop files or folders anywhere on BeamDrop, or click “Simulate Incoming” above to test verification."
+          />
         ) : (
           <div className="space-y-3">
-            {filteredTransfers.map((item) => {
+            {visibleTransfers.map((item) => {
               const isOutgoing = item.direction === 'outgoing';
               const isPaused = item.status === 'paused';
               const isCompleted = item.status === 'completed';
@@ -482,14 +657,27 @@ export const Transfers: React.FC = () => {
               const isTransferring = item.status === 'transferring' || item.status === 'queued';
               const queuePos = queuePosMap.get(item.id) || item.queuePosition;
               const remainingBytes = Math.max(0, item.size - item.bytesTransferred);
+              const isSelected = selectedIds.has(item.id);
 
               return (
                 <div
                   key={item.id}
-                  className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/70 space-y-3 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
+                  className={`p-5 rounded-xl border bg-white dark:bg-neutral-900/70 space-y-3 transition-colors ${
+                    isSelected
+                      ? 'border-cyan-500/60 bg-cyan-500/5 dark:bg-cyan-950/15'
+                      : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700'
+                  }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectItem(item.id)}
+                        aria-label={`Select transfer ${item.name}`}
+                        className="mt-2.5 w-4 h-4 rounded text-cyan-600 shrink-0"
+                      />
+
                       <div className="w-10 h-10 rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center text-neutral-700 dark:text-neutral-300 shrink-0">
                         {item.isFolder ? (
                           <Folder className="w-5 h-5 text-amber-500" />
@@ -561,7 +749,7 @@ export const Transfers: React.FC = () => {
                     </div>
 
                     {/* Action & Priority Controls */}
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {!isCompleted && !isFailed && (
                         <div className="flex items-center gap-1 mr-1">
                           <Gauge className="w-3.5 h-3.5 text-neutral-400" />
@@ -582,9 +770,11 @@ export const Transfers: React.FC = () => {
 
                       {isTransferring && (
                         <button
+                          type="button"
                           onClick={() => pauseTransfer(item.id)}
                           className="p-2 rounded-lg text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
                           title="Pause transfer"
+                          aria-label={`Pause ${item.name}`}
                         >
                           <Pause className="w-4 h-4 fill-current" />
                         </button>
@@ -592,9 +782,11 @@ export const Transfers: React.FC = () => {
 
                       {isPaused && (
                         <button
+                          type="button"
                           onClick={() => resumeTransfer(item.id)}
                           className="p-2 rounded-lg text-cyan-600 dark:text-cyan-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
                           title="Resume transfer"
+                          aria-label={`Resume ${item.name}`}
                         >
                           <Play className="w-4 h-4 fill-current" />
                         </button>
@@ -602,65 +794,102 @@ export const Transfers: React.FC = () => {
 
                       {!isCompleted && !isFailed && (
                         <button
+                          type="button"
                           onClick={() => cancelTransfer(item.id)}
                           className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
                           title="Cancel transfer"
+                          aria-label={`Cancel ${item.name}`}
                         >
                           <X className="w-4 h-4" />
                         </button>
                       )}
 
-                      {isFailed && (
+                      {isCompleted && !item.isFolder && (
                         <button
-                          onClick={() => retryTransfer(item.id)}
-                          className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg text-cyan-600 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/30 transition-colors"
-                          title="Retry transfer"
+                          type="button"
+                          onClick={() => handleOpenFile(item.id)}
+                          className="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                          title="Open File"
+                          aria-label={`Open file ${item.name}`}
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Retry</span>
+                          <FileText className="w-3.5 h-3.5" />
                         </button>
+                      )}
+
+                      {isCompleted && (
+                        <button
+                          type="button"
+                          onClick={() => handleRevealFolder(item.id)}
+                          className="p-1.5 rounded-lg text-neutral-500 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                          title="Reveal Folder"
+                          aria-label={`Reveal destination folder for ${item.name}`}
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      {isFailed && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                          onClick={() => retryTransfer(item.id)}
+                        >
+                          Retry
+                        </Button>
                       )}
 
                       {(isCompleted || isFailed) && (
                         <button
+                          type="button"
                           onClick={() => removeTransfer(item.id)}
                           className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors"
                           title="Dismiss from queue view"
+                          aria-label={`Remove ${item.name}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
 
-                      <button
+                      <Button
+                        size="sm"
+                        variant="ghost"
                         onClick={() => openTransferDetailsById(item.id)}
-                        className="px-2.5 py-1 text-xs font-medium rounded-lg text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
                       >
                         Details
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
                   {/* Progress Bar */}
                   <div className="space-y-1.5">
-                    <div className="w-full h-2 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          isCompleted
-                            ? 'bg-emerald-500'
-                            : isFailed
-                              ? 'bg-rose-500'
-                              : isPaused
-                                ? 'bg-amber-500'
-                                : 'bg-cyan-500'
-                        }`}
-                        style={{ width: `${item.progress}%` }}
-                      />
-                    </div>
+                    <ProgressBar
+                      value={item.progress}
+                      tone={
+                        isCompleted
+                          ? 'success'
+                          : isFailed
+                            ? 'danger'
+                            : isPaused
+                              ? 'warning'
+                              : 'info'
+                      }
+                      label={`Transfer progress for ${item.name}`}
+                    />
 
                     <div className="flex items-center justify-between text-[11px] text-neutral-500 font-mono tabular-nums">
                       <span>
-                        {item.progress}% {isCompleted ? 'Complete' : isPaused ? 'Paused' : isFailed ? item.status : 'Transferred'}
-                        {isTransferring && remainingBytes > 0 ? ` · ${formatBytes(remainingBytes)} left` : ''}
+                        {item.progress}%{' '}
+                        {isCompleted
+                          ? 'Complete'
+                          : isPaused
+                            ? 'Paused'
+                            : isFailed
+                              ? item.status
+                              : 'Transferred'}
+                        {isTransferring && remainingBytes > 0
+                          ? ` · ${formatBytes(remainingBytes)} left`
+                          : ''}
                       </span>
                       <span>
                         {formatBytes(item.bytesTransferred)} / {formatBytes(item.size)}
@@ -670,6 +899,17 @@ export const Transfers: React.FC = () => {
                 </div>
               );
             })}
+
+            {filteredTransfers.length > visibleLimit && (
+              <div className="pt-2 text-center">
+                <Button
+                  variant="outline"
+                  onClick={() => setVisibleLimit((prev) => prev + INITIAL_VISIBLE_LIMIT)}
+                >
+                  Show more ({filteredTransfers.length - visibleLimit} remaining)
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>

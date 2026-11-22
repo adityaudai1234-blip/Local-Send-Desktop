@@ -42,6 +42,16 @@ import type {
   TransferResourceUsage,
   TransferSpeedDetails,
 } from '../types/performance';
+import type {
+  AccessibilitySettings,
+  ApplicationPreferences,
+  ApplicationStatus,
+  FilePreviewMetadata,
+  NotificationSettings,
+  OnboardingStatus,
+  SystemIntegrationStatus,
+  TrayStatus,
+} from '../types/desktop';
 
 // Detect if running inside Tauri 2 native desktop webview
 export const isTauriEnvironment = (): boolean => {
@@ -55,6 +65,73 @@ const LOCAL_STORAGE_TRUSTED_KEY = 'beamdrop_trusted_devices';
 const LOCAL_STORAGE_SESSIONS_KEY = 'beamdrop_phase5_sessions';
 const LOCAL_STORAGE_DOWNLOAD_DIR_KEY = 'beamdrop_download_dir';
 const LOCAL_STORAGE_NOTIF_KEY = 'beamdrop_notifications_enabled';
+const LOCAL_STORAGE_APP_PREFS_KEY = 'beamdrop_app_preferences_v1';
+const LOCAL_STORAGE_NOTIF_SETTINGS_KEY = 'beamdrop_notification_settings_v1';
+const LOCAL_STORAGE_ONBOARDING_KEY = 'beamdrop_onboarding_status_v1';
+const LOCAL_STORAGE_ACCESSIBILITY_KEY = 'beamdrop_accessibility_settings_v1';
+
+const DEFAULT_APP_PREFERENCES: ApplicationPreferences = {
+  theme: 'dark',
+  language: 'en',
+  uiScale: 1.0,
+  launchOnStartup: false,
+  launchMinimized: false,
+  minimizeToTrayOnClose: true,
+  minimizeToTrayOnMinimize: false,
+  showTrayIcon: true,
+  continueTransfersInBackground: true,
+  sidebarCollapsed: false,
+};
+
+const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: true,
+  incomingTransfer: true,
+  transferStarted: false,
+  transferCompleted: true,
+  transferFailed: true,
+  deviceConnection: true,
+  deviceDiscovery: false,
+  securityAlerts: true,
+  soundEnabled: false,
+};
+
+const DEFAULT_ONBOARDING_STATUS: OnboardingStatus = {
+  completed: false,
+  skipped: false,
+  currentStep: 'welcome',
+  completedSteps: [],
+  completedAt: null,
+};
+
+const DEFAULT_ACCESSIBILITY_SETTINGS: AccessibilitySettings = {
+  reducedMotion: false,
+  highContrast: false,
+  keyboardHints: true,
+  screenReaderAnnouncements: true,
+};
+
+let webWindowVisible = true;
+let webMinimizedToTray = false;
+
+function readJsonStorage<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return { ...fallback, ...JSON.parse(raw) };
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonStorage<T>(key: string, value: T) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function getInitialWebDevice(): LocalDeviceInfo {
   if (typeof window === 'undefined') {
@@ -2784,6 +2861,253 @@ export const tauriBridge = {
     const reindexed = queue.map((q, idx) => ({ ...q, queuePosition: idx + 1 }));
     this._emitWebPhase7Snapshots();
     return reindexed;
+  },
+
+  // -------------------------------------------------------------
+  // PHASE 8: Desktop Integration, Preferences, Tray & UX APIs
+  // -------------------------------------------------------------
+
+  async getApplicationPreferences(): Promise<ApplicationPreferences> {
+    if (isTauriEnvironment()) {
+      return await invoke<ApplicationPreferences>('get_application_preferences');
+    }
+    return readJsonStorage(LOCAL_STORAGE_APP_PREFS_KEY, DEFAULT_APP_PREFERENCES);
+  },
+
+  async updateApplicationPreferences(
+    preferences: ApplicationPreferences
+  ): Promise<ApplicationPreferences> {
+    if (isTauriEnvironment()) {
+      return await invoke<ApplicationPreferences>('update_application_preferences', { preferences });
+    }
+    const clean: ApplicationPreferences = {
+      ...preferences,
+      theme: ['light', 'dark', 'system'].includes(preferences.theme) ? preferences.theme : 'dark',
+      uiScale: Math.min(1.25, Math.max(0.85, Number(preferences.uiScale) || 1.0)),
+    };
+    writeJsonStorage(LOCAL_STORAGE_APP_PREFS_KEY, clean);
+    this.emitWebEvent('preference_updated', clean);
+    return clean;
+  },
+
+  async getNotificationSettings(): Promise<NotificationSettings> {
+    if (isTauriEnvironment()) {
+      return await invoke<NotificationSettings>('get_notification_settings');
+    }
+    return readJsonStorage(LOCAL_STORAGE_NOTIF_SETTINGS_KEY, DEFAULT_NOTIFICATION_SETTINGS);
+  },
+
+  async updateNotificationSettings(settings: NotificationSettings): Promise<NotificationSettings> {
+    if (isTauriEnvironment()) {
+      return await invoke<NotificationSettings>('update_notification_settings', { settings });
+    }
+    writeJsonStorage(LOCAL_STORAGE_NOTIF_SETTINGS_KEY, settings);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(LOCAL_STORAGE_NOTIF_KEY, String(settings.enabled));
+    }
+    this.emitWebEvent('preference_updated', settings);
+    return settings;
+  },
+
+  async getTrayStatus(): Promise<TrayStatus> {
+    if (isTauriEnvironment()) {
+      return await invoke<TrayStatus>('get_tray_status');
+    }
+    const prefs = await this.getApplicationPreferences();
+    const list = Object.values(webActiveTransfers);
+    const activeCount = list.filter((s) =>
+      ['transferring', 'queued', 'preparing', 'connecting'].includes(s.status)
+    ).length;
+    const pausedCount = list.filter((s) => s.status === 'paused').length;
+    const connectedCount = Object.values(webConnections).filter((c) => c.state === 'connected').length;
+    return {
+      visible: prefs.showTrayIcon,
+      activeTransfersCount: activeCount,
+      pausedTransfersCount: pausedCount,
+      connectedDevicesCount: connectedCount,
+      networkActive: true,
+      isWindowHidden: webMinimizedToTray,
+      tooltip:
+        activeCount > 0
+          ? `BeamDrop — ${activeCount} active transfer(s) · ${connectedCount} peer(s)`
+          : `BeamDrop — Ready · ${connectedCount} peer(s) connected`,
+    };
+  },
+
+  async showMainWindow(): Promise<boolean> {
+    if (isTauriEnvironment()) {
+      return await invoke<boolean>('show_main_window');
+    }
+    webWindowVisible = true;
+    webMinimizedToTray = false;
+    this.emitWebEvent('application_visibility_changed', { visible: true, minimizedToTray: false });
+    return true;
+  },
+
+  async hideMainWindow(): Promise<boolean> {
+    if (isTauriEnvironment()) {
+      return await invoke<boolean>('hide_main_window');
+    }
+    webWindowVisible = false;
+    webMinimizedToTray = true;
+    this.emitWebEvent('application_visibility_changed', { visible: false, minimizedToTray: true });
+    return true;
+  },
+
+  async minimizeToTray(): Promise<boolean> {
+    if (isTauriEnvironment()) {
+      return await invoke<boolean>('minimize_to_tray');
+    }
+    webWindowVisible = false;
+    webMinimizedToTray = true;
+    this.emitWebEvent('application_visibility_changed', { visible: false, minimizedToTray: true });
+    return true;
+  },
+
+  async restoreFromTray(): Promise<boolean> {
+    if (isTauriEnvironment()) {
+      return await invoke<boolean>('restore_from_tray');
+    }
+    webWindowVisible = true;
+    webMinimizedToTray = false;
+    this.emitWebEvent('application_visibility_changed', { visible: true, minimizedToTray: false });
+    return true;
+  },
+
+  async getApplicationStatus(): Promise<ApplicationStatus> {
+    if (isTauriEnvironment()) {
+      return await invoke<ApplicationStatus>('get_application_status');
+    }
+    const dev = getInitialWebDevice();
+    const list = Object.values(webActiveTransfers);
+    const activeCount = list.filter((s) =>
+      ['transferring', 'queued', 'preparing', 'connecting'].includes(s.status)
+    ).length;
+    const connectedCount = Object.values(webConnections).filter((c) => c.state === 'connected').length;
+    return {
+      version: dev.version,
+      protocolVersion: dev.protocolVersion,
+      platform: dev.platform,
+      arch: 'web',
+      windowVisible: webWindowVisible,
+      minimizedToTray: webMinimizedToTray,
+      backgroundTransfersRunning: activeCount > 0,
+      activeTransfersCount: activeCount,
+      networkServiceRunning: true,
+      discoveryActive: true,
+      connectedPeersCount: connectedCount,
+    };
+  },
+
+  async getOnboardingStatus(): Promise<OnboardingStatus> {
+    if (isTauriEnvironment()) {
+      return await invoke<OnboardingStatus>('get_onboarding_status');
+    }
+    return readJsonStorage(LOCAL_STORAGE_ONBOARDING_KEY, DEFAULT_ONBOARDING_STATUS);
+  },
+
+  async updateOnboardingStatus(status: OnboardingStatus): Promise<OnboardingStatus> {
+    if (isTauriEnvironment()) {
+      return await invoke<OnboardingStatus>('update_onboarding_status', { status });
+    }
+    const saved: OnboardingStatus = {
+      ...status,
+      completedAt: status.completed && !status.completedAt ? Date.now() : status.completedAt,
+    };
+    writeJsonStorage(LOCAL_STORAGE_ONBOARDING_KEY, saved);
+    if (saved.completed || saved.skipped) {
+      this.emitWebEvent('onboarding_completed', saved);
+    }
+    return saved;
+  },
+
+  async resetOnboarding(): Promise<OnboardingStatus> {
+    if (isTauriEnvironment()) {
+      return await invoke<OnboardingStatus>('reset_onboarding');
+    }
+    writeJsonStorage(LOCAL_STORAGE_ONBOARDING_KEY, DEFAULT_ONBOARDING_STATUS);
+    return DEFAULT_ONBOARDING_STATUS;
+  },
+
+  async getSystemIntegrationStatus(): Promise<SystemIntegrationStatus> {
+    if (isTauriEnvironment()) {
+      return await invoke<SystemIntegrationStatus>('get_system_integration_status');
+    }
+    return {
+      platform: 'web-preview',
+      nativeDialogsSupported: false,
+      nativeNotificationsSupported: typeof window !== 'undefined' && 'Notification' in window,
+      systemTraySupported: false,
+      revealInFileManagerSupported: false,
+      clipboardSupported: typeof navigator !== 'undefined' && Boolean(navigator.clipboard),
+      trayActive: false,
+      minimizedToTray: webMinimizedToTray,
+    };
+  },
+
+  async openApplicationSettings(): Promise<boolean> {
+    if (isTauriEnvironment()) {
+      return await invoke<boolean>('open_application_settings');
+    }
+    this.emitWebEvent('navigate-tab', 'settings');
+    return true;
+  },
+
+  async getAccessibilitySettings(): Promise<AccessibilitySettings> {
+    if (isTauriEnvironment()) {
+      return await invoke<AccessibilitySettings>('get_accessibility_settings');
+    }
+    return readJsonStorage(LOCAL_STORAGE_ACCESSIBILITY_KEY, DEFAULT_ACCESSIBILITY_SETTINGS);
+  },
+
+  async updateAccessibilitySettings(
+    settings: AccessibilitySettings
+  ): Promise<AccessibilitySettings> {
+    if (isTauriEnvironment()) {
+      return await invoke<AccessibilitySettings>('update_accessibility_settings', { settings });
+    }
+    writeJsonStorage(LOCAL_STORAGE_ACCESSIBILITY_KEY, settings);
+    this.emitWebEvent('preference_updated', settings);
+    return settings;
+  },
+
+  async inspectFileInfo(path: string, fallback?: { name?: string; size?: number; mimeType?: string }): Promise<FilePreviewMetadata> {
+    if (isTauriEnvironment()) {
+      return await invoke<FilePreviewMetadata>('inspect_file_info', { path });
+    }
+    const name = fallback?.name || path.split('/').pop() || 'file';
+    const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
+    const category: FilePreviewMetadata['category'] = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)
+      ? 'image'
+      : ['mp4', 'mov', 'mkv', 'webm'].includes(ext)
+        ? 'video'
+        : ['mp3', 'wav', 'flac', 'ogg', 'm4a'].includes(ext)
+          ? 'audio'
+          : ['pdf', 'doc', 'docx', 'rtf'].includes(ext)
+            ? 'document'
+            : ['txt', 'md', 'log', 'csv'].includes(ext)
+              ? 'text'
+              : ['json', 'toml', 'yaml', 'yml', 'rs', 'ts', 'tsx', 'js', 'css', 'html'].includes(ext)
+                ? 'code'
+                : ['zip', 'tar', 'gz', '7z', 'rar'].includes(ext)
+                  ? 'archive'
+                  : 'other';
+
+    return {
+      fileName: name,
+      path,
+      size: fallback?.size ?? 0,
+      modifiedAtMs: Date.now(),
+      extension: ext,
+      category,
+      mimeType: fallback?.mimeType || 'application/octet-stream',
+      readable: true,
+      textSnippet:
+        category === 'text' || category === 'code'
+          ? `// Safe 4 KB preview for ${name}\n// Full binary contents are never loaded into memory during preview inspection.`
+          : null,
+      truncated: false,
+    };
   },
 
   // Event Subscription helper

@@ -18,6 +18,7 @@ import {
 import { DiscoveredDevice, Platform } from '../types/device';
 import { tauriBridge } from '../services/tauriBridge';
 import { useSettingsStore } from './settingsStore';
+import { useAppStore } from './appStore';
 
 export interface TransferNotification {
   id: string;
@@ -845,6 +846,23 @@ export const useTransferStore = create<TransferStoreState>((set, get) => ({
       message,
     };
     set({ notification: notif });
+    const category =
+      type === 'error'
+        ? 'transfer_failed'
+        : type === 'success'
+          ? 'transfer_completed'
+          : title.toLowerCase().includes('incoming')
+            ? 'incoming_transfer'
+            : title.toLowerCase().includes('started')
+              ? 'transfer_started'
+              : 'info';
+    useAppStore.getState().pushNotification({
+      id: notif.id,
+      category,
+      title,
+      body: message,
+      level: type,
+    });
     setTimeout(() => {
       if (get().notification?.id === notif.id) {
         set({ notification: null });

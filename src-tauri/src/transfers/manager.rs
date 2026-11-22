@@ -132,8 +132,20 @@ impl TransferManager {
     }
 
     fn emit_event<T: serde::Serialize + Clone>(&self, event_name: &str, payload: T) {
-        if let Some(ref handle) = *self.app_handle.lock().unwrap() {
+        let guard = self.app_handle.lock().unwrap().clone();
+        if let Some(handle) = guard {
             let _ = handle.emit(event_name, payload);
+            if matches!(
+                event_name,
+                "transfer-updated"
+                    | "transfer-completed"
+                    | "transfer-failed"
+                    | "transfer-cancelled"
+                    | "transfer-rejected"
+            ) {
+                let _ = handle.emit("transfer_ui_updated", chrono::Utc::now().timestamp_millis());
+                crate::system_tray::update_tray_status(&handle);
+            }
         }
     }
 

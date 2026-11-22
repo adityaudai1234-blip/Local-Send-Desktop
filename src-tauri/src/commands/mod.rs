@@ -1,4 +1,5 @@
 pub mod connections;
+pub mod desktop;
 pub mod device;
 pub mod files;
 pub mod folders;
@@ -14,6 +15,7 @@ pub mod transfers;
 pub mod trusted_devices;
 
 pub use connections::*;
+pub use desktop::*;
 pub use device::*;
 pub use files::*;
 pub use folders::*;

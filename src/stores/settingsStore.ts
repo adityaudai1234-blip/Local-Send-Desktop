@@ -89,6 +89,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
     updateSettings: (partial) => {
       set(partial);
       const current = get();
+      if (typeof document !== 'undefined' && partial.theme) {
+        if (partial.theme === 'dark') {
+          document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
+        }
+      }
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(current));
     },
 

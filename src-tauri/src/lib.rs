@@ -13,6 +13,7 @@ pub mod networking;
 pub mod notifications;
 pub mod pairing;
 pub mod performance;
+pub mod preferences;
 pub mod privacy;
 pub mod protocol;
 pub mod security;
@@ -26,6 +27,7 @@ pub mod trusted_devices;
 
 use commands::*;
 use services::AppState;
+use tauri::{Emitter, Manager};
 use transfers::recovery::RecoveryManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -50,7 +52,68 @@ pub fn run() {
             // Initialize desktop system tray (gracefully ignored in headless environments)
             let _ = system_tray::setup_system_tray(&handle);
 
+            // Respect launch_minimized preference if enabled
+            let prefs = state.preferences_manager.get_preferences();
+            if prefs.launch_minimized && prefs.show_tray_icon {
+                if let Some(win) = handle.get_webview_window("main") {
+                    let _ = win.hide();
+                    state.transfer_manager.background.set_minimized(true);
+                    let _ = handle.emit(
+                        "application_visibility_changed",
+                        serde_json::json!({ "visible": false, "minimizedToTray": true }),
+                    );
+                }
+            }
+
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            let app = window.app_handle();
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    let state = app.state::<AppState>();
+                    let prefs = state.preferences_manager.get_preferences();
+                    if prefs.minimize_to_tray_on_close && prefs.show_tray_icon {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        state.transfer_manager.background.set_minimized(true);
+                        let _ = app.emit(
+                            "application_visibility_changed",
+                            serde_json::json!({ "visible": false, "minimizedToTray": true }),
+                        );
+                        state.notification_manager.send_categorized_notification(
+                            Some(app),
+                            "tray_minimized_notice",
+                            "info",
+                            "BeamDrop Still Running",
+                            "Minimized to system tray. Active transfers continue in the background.",
+                            "info",
+                            None,
+                            None,
+                            None,
+                        );
+                        system_tray::update_tray_status(app);
+                    } else {
+                        state.transfer_manager.prepare_safe_shutdown();
+                    }
+                }
+                tauri::WindowEvent::Resized(_) => {
+                    if window.is_minimized().unwrap_or(false) {
+                        let state = app.state::<AppState>();
+                        let prefs = state.preferences_manager.get_preferences();
+                        if prefs.minimize_to_tray_on_minimize && prefs.show_tray_icon {
+                            let _ = window.hide();
+                            state.transfer_manager.background.set_minimized(true);
+                            let _ = app.emit(
+                                "application_visibility_changed",
+                                serde_json::json!({ "visible": false, "minimizedToTray": true }),
+                            );
+                            system_tray::update_tray_status(app);
+                        }
+                    }
+                }
+                _ => {}
+            }
         })
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
@@ -153,6 +216,25 @@ pub fn run() {
             get_transfer_resource_usage,
             get_transfer_recovery_status,
             optimize_transfer_queue,
+            // Phase 8 Desktop Integration, Tray, Preferences, Onboarding & Accessibility Commands
+            get_application_preferences,
+            update_application_preferences,
+            get_notification_settings,
+            update_notification_settings,
+            get_tray_status,
+            show_main_window,
+            hide_main_window,
+            minimize_to_tray,
+            restore_from_tray,
+            get_application_status,
+            get_onboarding_status,
+            update_onboarding_status,
+            reset_onboarding,
+            get_system_integration_status,
+            open_application_settings,
+            get_accessibility_settings,
+            update_accessibility_settings,
+            inspect_file_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeamDrop tauri application");
