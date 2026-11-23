@@ -18,6 +18,7 @@ import { PlatformIcon } from '../components/common/PlatformIcon';
 import { getPlatformLabel, formatDateTime, formatRelativeTime } from '../utils/formatters';
 import { RenameDeviceModal } from '../components/pairing/RenameDeviceModal';
 import { Modal } from '../components/common/Modal';
+import { isTauriEnvironment } from '../services/tauriBridge';
 
 interface TrustedDevicesProps {
   onOpenPairModal: () => void;
@@ -111,12 +112,14 @@ export const TrustedDevices: React.FC<TrustedDevicesProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={simulateIncomingRequest}
-          className="text-[11px] text-cyan-600 dark:text-cyan-400 hover:underline"
-        >
-          Simulate Incoming Handshake
-        </button>
+        {!isTauriEnvironment() && (
+          <button
+            onClick={simulateIncomingRequest}
+            className="text-[11px] text-cyan-600 dark:text-cyan-400 hover:underline"
+          >
+            Simulate Incoming Handshake
+          </button>
+        )}
       </div>
 
       {/* Devices Grid */}

@@ -11,6 +11,12 @@ pub struct EncryptedSession {
 }
 
 impl EncryptedSession {
+    pub fn from_key_bytes(key_bytes: &[u8; 32]) -> Result<Self, String> {
+        let cipher = Aes256Gcm::new_from_slice(key_bytes)
+            .map_err(|e| format!("Invalid 32-byte AES-256-GCM key: {}", e))?;
+        Ok(Self { cipher })
+    }
+
     pub fn from_shared_secret(shared_secret: &str) -> Self {
         // Derive 32-byte AES key using SHA-256
         let mut hasher = Sha256::new();

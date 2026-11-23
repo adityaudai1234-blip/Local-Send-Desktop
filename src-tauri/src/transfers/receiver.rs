@@ -140,7 +140,7 @@ impl FileReceiver {
         }
 
         let next_total = checked_next_offset(active.bytes_written, chunk_data.len())?;
-        if active.expected_size > 0 && next_total > active.expected_size {
+        if next_total > active.expected_size {
             return Err(format!(
                 "Incoming chunk exceeds declared file size ({} > {})",
                 next_total, active.expected_size
@@ -176,8 +176,9 @@ impl FileReceiver {
         Ok(active.bytes_written)
     }
 
-    /// Flushes remaining buffered writes, syncs data to disk, verifies SHA-256 checksum,
-    /// enforces strict path containment, atomically moves `.part` to target, and sets `0o600` permissions.
+    /// Flushes remaining buffered writes, enforces exact byte count match against declared size,
+    /// verifies SHA-256 checksum, enforces strict path containment, atomically moves `.part` to target,
+    /// and sets `0o600` permissions.
     pub async fn finalize_file_reception(
         &self,
         file_id: &str,
@@ -201,6 +202,14 @@ impl FileReceiver {
         drop(inner_file);
         self.buffer_pool.decrement_file_handles();
 
+        if active.bytes_written != active.expected_size {
+            cleanup_part_file(&active.part_path);
+            return Err(format!(
+                "Truncated transfer rejected: received {} bytes of declared {} bytes",
+                active.bytes_written, active.expected_size
+            ));
+        }
+
         let receiver_sha256 = active.stream_hasher.finalize_hex();
         if !receiver_sha256.eq_ignore_ascii_case(sender_sha256) {
             cleanup_part_file(&active.part_path);
@@ -222,5 +231,176 @@ impl FileReceiver {
             self.buffer_pool.decrement_file_handles();
             cleanup_part_file(&active.part_path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::file_system::storage::set_download_directory;
+    use crate::transfers::metadata::TransferStatus;
+    use sha2::{Digest, Sha256};
+
+    fn make_receiver() -> FileReceiver {
+        let pool = Arc::new(ChunkBufferPool::new());
+        let tm = Arc::new(ThroughputMonitor::new(64 * 1024));
+        FileReceiver::new(pool, tm)
+    }
+
+    #[tokio::test]
+    async fn streams_chunks_verifies_sha256_and_handles_unicode_and_zero_byte_files() {
+        let dir = std::env::temp_dir().join(format!("beamdrop_rx_{}", uuid::Uuid::new_v4()));
+        set_download_directory(dir.clone()).unwrap();
+        let receiver = make_receiver();
+
+        // 1. Multi-chunk binary payload with Unicode + special chars filename
+        let mut payload = Vec::with_capacity(200_000);
+        for i in 0..200_000usize {
+            payload.push(((i * 31) % 251) as u8);
+        }
+        let expected_hash = hex::encode(Sha256::digest(&payload));
+
+        let item = TransferFileItem {
+            file_id: "file-unicode-1".to_string(),
+            name: "r\u{00e9}sum\u{00e9} [final] (2026) #1.bin".to_string(),
+            size: payload.len() as u64,
+            mime_type: "application/octet-stream".to_string(),
+            path: None,
+            relative_path: Some("docs/r\u{00e9}sum\u{00e9} [final] (2026) #1.bin".to_string()),
+            is_directory: false,
+            sha256_checksum: None,
+            is_verified: false,
+            bytes_transferred: 0,
+            status: TransferStatus::Transferring,
+        };
+
+        receiver
+            .prepare_file_reception("tx-ok-1", &item)
+            .await
+            .unwrap();
+
+        let mut offset = 0u64;
+        for chunk in payload.chunks(32768) {
+            offset = receiver
+                .write_chunk(&item.file_id, offset, chunk)
+                .await
+                .unwrap();
+        }
+        assert_eq!(offset, payload.len() as u64);
+
+        let finalized = receiver
+            .finalize_file_reception(&item.file_id, &expected_hash)
+            .await
+            .unwrap();
+        assert!(finalized.exists());
+        assert_eq!(std::fs::read(&finalized).unwrap(), payload);
+
+        // 2. Zero-byte empty file verification
+        let empty_hash = hex::encode(Sha256::digest(b""));
+        let empty_item = TransferFileItem {
+            file_id: "file-empty-0".to_string(),
+            name: "empty.txt".to_string(),
+            size: 0,
+            mime_type: "text/plain".to_string(),
+            path: None,
+            relative_path: None,
+            is_directory: false,
+            sha256_checksum: None,
+            is_verified: false,
+            bytes_transferred: 0,
+            status: TransferStatus::Transferring,
+        };
+        receiver
+            .prepare_file_reception("tx-empty-1", &empty_item)
+            .await
+            .unwrap();
+        // Extra byte into a 0-byte file must fail
+        assert!(receiver.write_chunk(&empty_item.file_id, 0, b"x").await.is_err());
+        let finalized_empty = receiver
+            .finalize_file_reception(&empty_item.file_id, &empty_hash)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::metadata(&finalized_empty).unwrap().len(), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn rejects_truncated_tampered_and_out_of_order_chunks() {
+        let dir = std::env::temp_dir().join(format!("beamdrop_rx_sec_{}", uuid::Uuid::new_v4()));
+        set_download_directory(dir.clone()).unwrap();
+        let receiver = make_receiver();
+
+        // Reject truncated file even if hash matches truncated bytes
+        let trunc_item = TransferFileItem {
+            file_id: "file-trunc".to_string(),
+            name: "archive.tar".to_string(),
+            size: 1024,
+            mime_type: "application/x-tar".to_string(),
+            path: None,
+            relative_path: None,
+            is_directory: false,
+            sha256_checksum: None,
+            is_verified: false,
+            bytes_transferred: 0,
+            status: TransferStatus::Transferring,
+        };
+        receiver
+            .prepare_file_reception("tx-trunc", &trunc_item)
+            .await
+            .unwrap();
+        receiver
+            .write_chunk(&trunc_item.file_id, 0, b"partial-only")
+            .await
+            .unwrap();
+        // Out-of-order offset must fail
+        assert!(receiver
+            .write_chunk(&trunc_item.file_id, 500, b"bad-offset")
+            .await
+            .is_err());
+
+        let trunc_hash = hex::encode(Sha256::digest(b"partial-only"));
+        let res = receiver
+            .finalize_file_reception(&trunc_item.file_id, &trunc_hash)
+            .await;
+        assert!(res.is_err());
+        assert!(!dir.join("archive.tar").exists());
+
+        // Reject corrupted checksum and clean .part file
+        let bad_item = TransferFileItem {
+            file_id: "file-tamper".to_string(),
+            name: "secret.dat".to_string(),
+            size: 10,
+            mime_type: "application/octet-stream".to_string(),
+            path: None,
+            relative_path: None,
+            is_directory: false,
+            sha256_checksum: None,
+            is_verified: false,
+            bytes_transferred: 0,
+            status: TransferStatus::Transferring,
+        };
+        receiver
+            .prepare_file_reception("tx-tamper", &bad_item)
+            .await
+            .unwrap();
+        receiver
+            .write_chunk(&bad_item.file_id, 0, b"0123456789")
+            .await
+            .unwrap();
+        let bad_res = receiver
+            .finalize_file_reception(
+                &bad_item.file_id,
+                "0000000000000000000000000000000000000000000000000000000000000000",
+            )
+            .await;
+        assert!(bad_res.is_err());
+        assert!(!dir.join("secret.dat").exists());
+
+        // Confirm 64-bit multi-GB arithmetic does not overflow at > 4 GB boundaries
+        let four_gb = 4u64 * 1024 * 1024 * 1024 + 512;
+        assert_eq!(checked_next_offset(four_gb, 65536).unwrap(), four_gb + 65536);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

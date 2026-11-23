@@ -55,29 +55,47 @@ impl ConnectionManager {
     }
 
     pub fn get_connections(&self) -> Vec<PeerConnection> {
-        self.connections.lock().unwrap().values().cloned().collect()
+        self.connections
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect()
     }
 
     pub fn get_connection(&self, device_id: &str) -> Option<PeerConnection> {
-        self.connections.lock().unwrap().get(device_id).cloned()
+        self.connections
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(device_id)
+            .cloned()
     }
 
     pub fn is_service_running(&self) -> bool {
-        *self.is_service_running.lock().unwrap()
+        *self
+            .is_service_running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn start_service(&self, app_handle: &AppHandle) -> Result<(), String> {
-        let mut running = self.is_service_running.lock().unwrap();
+        let mut running = self
+            .is_service_running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         *running = true;
         let _ = app_handle.emit("network-status-changed", serde_json::json!({ "running": true }));
         Ok(())
     }
 
     pub fn stop_service(&self, app_handle: &AppHandle) -> Result<(), String> {
-        let mut running = self.is_service_running.lock().unwrap();
+        let mut running = self
+            .is_service_running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         *running = false;
 
-        let mut conns = self.connections.lock().unwrap();
+        let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
         let ids: Vec<String> = conns.keys().cloned().collect();
         for (_, conn) in conns.iter_mut() {
             conn.state = ConnectionState::Disconnected;
@@ -97,7 +115,7 @@ impl ConnectionManager {
 
     fn check_rate_limit(&self, peer_id: &str) -> Result<(), String> {
         let now = Utc::now().timestamp_millis();
-        let mut tracker = self.rate_tracker.lock().unwrap();
+        let mut tracker = self.rate_tracker.lock().unwrap_or_else(|e| e.into_inner());
         let queue = tracker.entry(peer_id.to_string()).or_insert_with(VecDeque::new);
 
         while let Some(&front) = queue.front() {
@@ -301,6 +319,12 @@ impl ConnectionManager {
                         CipherSuite::ChaCha20Poly1305,
                         Some(&app_handle_clone),
                     );
+                    if let Ok(ephemeral_session) = EncryptedSession::from_key_bytes(&derived.data_tx_key) {
+                        sessions_clone
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(target_id.clone(), ephemeral_session);
+                    }
                 }
                 Err(e) => {
                     audit_clone.log_event(
@@ -315,10 +339,6 @@ impl ConnectionManager {
                     return;
                 }
             }
-
-            let legacy_secret = format!("sec_{}_{}", target_id, local_id);
-            let session = EncryptedSession::from_shared_secret(&legacy_secret);
-            sessions_clone.lock().unwrap().insert(target_id.clone(), session);
 
             let hello_msg = ProtocolMessage::new(
                 local_id,
@@ -435,14 +455,27 @@ impl ConnectionManager {
             .encrypt_control_for_peer(recipient_id, &serialized)
         {
             self.stats.record_tx(env.ciphertext_b64.len() as u64);
-        } else if let Some(session) = self.encrypted_sessions.lock().unwrap().get(recipient_id) {
+        } else if let Some(session) = self
+            .encrypted_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(recipient_id)
+        {
             let encrypted = session.encrypt(&serialized)?;
             self.stats.record_tx(encrypted.len() as u64);
         } else {
-            self.stats.record_tx(serialized.len() as u64);
+            return Err(format!(
+                "No authenticated encrypted session established for device '{}'",
+                recipient_id
+            ));
         }
 
-        if let Some(c) = self.connections.lock().unwrap().get_mut(recipient_id) {
+        if let Some(c) = self
+            .connections
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(recipient_id)
+        {
             c.tx_bytes += serialized.len() as u64;
         }
 

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use chrono::Utc;
@@ -16,6 +17,7 @@ pub struct MdnsDiscoveryManager {
     discovered_devices: Arc<Mutex<HashMap<String, DiscoveredDevice>>>,
     is_active: bool,
     registered_instance: Option<String>,
+    stop_signal: Option<Arc<AtomicBool>>,
 }
 
 impl MdnsDiscoveryManager {
@@ -25,11 +27,29 @@ impl MdnsDiscoveryManager {
             discovered_devices: Arc::new(Mutex::new(HashMap::new())),
             is_active: false,
             registered_instance: None,
+            stop_signal: None,
         }
     }
 
+    pub fn safe_instance_name(device: &LocalDeviceInfo) -> String {
+        let short_id: String = device.id.chars().take(6).collect();
+        let clean_name: String = device
+            .name
+            .trim()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+            .take(24)
+            .collect();
+        let base = if clean_name.is_empty() {
+            "BeamDrop".to_string()
+        } else {
+            clean_name
+        };
+        format!("{}-{}", base, if short_id.is_empty() { "node".to_string() } else { short_id })
+    }
+
     pub fn get_discovered_devices(&self) -> Vec<DiscoveredDevice> {
-        let map = self.discovered_devices.lock().unwrap();
+        let map = self.discovered_devices.lock().unwrap_or_else(|e| e.into_inner());
         map.values().cloned().collect()
     }
 
@@ -44,16 +64,27 @@ impl MdnsDiscoveryManager {
 
         let daemon = ServiceDaemon::new().map_err(|e| format!("Failed to create mDNS daemon: {}", e))?;
 
-        // 1. Register our own service for advertisement
-        let instance_name = format!("{}-{}", local_device.name.replace(' ', "-"), &local_device.id[0..6]);
+        let instance_name = Self::safe_instance_name(local_device);
         let host_name = format!("{}.local.", instance_name);
 
         let mut properties = HashMap::new();
         properties.insert("id".to_string(), local_device.id.clone());
         properties.insert("alias".to_string(), local_device.name.clone());
         properties.insert("model".to_string(), local_device.device_model.clone());
-        properties.insert("platform".to_string(), serde_json::to_string(&local_device.platform).unwrap_or_default().trim_matches('"').to_string());
-        properties.insert("type".to_string(), serde_json::to_string(&local_device.device_type).unwrap_or_default().trim_matches('"').to_string());
+        properties.insert(
+            "platform".to_string(),
+            serde_json::to_string(&local_device.platform)
+                .unwrap_or_default()
+                .trim_matches('"')
+                .to_string(),
+        );
+        properties.insert(
+            "type".to_string(),
+            serde_json::to_string(&local_device.device_type)
+                .unwrap_or_default()
+                .trim_matches('"')
+                .to_string(),
+        );
         properties.insert("version".to_string(), local_device.version.clone());
         properties.insert("proto".to_string(), PROTOCOL_VERSION.to_string());
         properties.insert("port".to_string(), local_device.port.to_string());
@@ -74,17 +105,24 @@ impl MdnsDiscoveryManager {
 
         self.registered_instance = Some(instance_name);
 
-        // 2. Start browsing for other devices
         let receiver = daemon
             .browse(SERVICE_TYPE)
             .map_err(|e| format!("Failed to browse mDNS services: {}", e))?;
 
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        self.stop_signal = Some(Arc::clone(&stop_flag));
+
         let devices_cache = Arc::clone(&self.discovered_devices);
         let my_id = local_device.id.clone();
         let handle_clone = app_handle.clone();
+        let stop_browse = Arc::clone(&stop_flag);
 
         tokio::spawn(async move {
-            while let Ok(event) = receiver.recv_async().await {
+            while !stop_browse.load(Ordering::SeqCst) {
+                let event = match receiver.recv_async().await {
+                    Ok(ev) => ev,
+                    Err(_) => break,
+                };
                 match event {
                     ServiceEvent::ServiceResolved(info) => {
                         let props = info.get_properties();
@@ -93,7 +131,6 @@ impl MdnsDiscoveryManager {
                             None => continue,
                         };
 
-                        // Avoid discovering self
                         if device_id == my_id {
                             continue;
                         }
@@ -150,7 +187,7 @@ impl MdnsDiscoveryManager {
                             raw_service_name: Some(info.get_fullname().to_string()),
                         };
 
-                        let mut cache = devices_cache.lock().unwrap();
+                        let mut cache = devices_cache.lock().unwrap_or_else(|e| e.into_inner());
                         let is_new = !cache.contains_key(&device_id);
                         cache.insert(device_id.clone(), device.clone());
                         drop(cache);
@@ -162,7 +199,7 @@ impl MdnsDiscoveryManager {
                         }
                     }
                     ServiceEvent::ServiceRemoved(_service_type, fullname) => {
-                        let mut cache = devices_cache.lock().unwrap();
+                        let mut cache = devices_cache.lock().unwrap_or_else(|e| e.into_inner());
                         let mut removed_id: Option<String> = None;
 
                         for (id, dev) in cache.iter() {
@@ -185,19 +222,22 @@ impl MdnsDiscoveryManager {
             }
         });
 
-        // Background TTL / Health check task
+        // Background TTL / Health check task — terminates cleanly when `stop()` flips `stop_flag`
         let ttl_cache = Arc::clone(&self.discovered_devices);
         let ttl_handle = app_handle.clone();
+        let stop_ttl = Arc::clone(&stop_flag);
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
             loop {
                 interval.tick().await;
+                if stop_ttl.load(Ordering::SeqCst) {
+                    break;
+                }
                 let now = Utc::now().timestamp_millis();
-                let mut cache = ttl_cache.lock().unwrap();
+                let mut cache = ttl_cache.lock().unwrap_or_else(|e| e.into_inner());
                 let mut expired = Vec::new();
 
                 for (id, dev) in cache.iter() {
-                    // If device has not been updated in 90 seconds, mark as offline/lost
                     if now - dev.last_seen > 90_000 {
                         expired.push(id.clone());
                     }
@@ -220,6 +260,10 @@ impl MdnsDiscoveryManager {
     }
 
     pub fn stop(&mut self, app_handle: &AppHandle, local_device: &LocalDeviceInfo) -> Result<DiscoveryState, String> {
+        if let Some(flag) = self.stop_signal.take() {
+            flag.store(true, Ordering::SeqCst);
+        }
+
         if let Some(daemon) = self.daemon.take() {
             if let Some(instance) = self.registered_instance.take() {
                 let _ = daemon.unregister(&format!("{}.{}", instance, SERVICE_TYPE));
@@ -236,7 +280,6 @@ impl MdnsDiscoveryManager {
 
     pub fn refresh(&mut self, app_handle: &AppHandle, local_device: &LocalDeviceInfo) -> Result<DiscoveryState, String> {
         if self.is_active {
-            // Re-trigger browse query
             if let Some(ref daemon) = self.daemon {
                 let _ = daemon.browse(SERVICE_TYPE);
             }
@@ -248,12 +291,36 @@ impl MdnsDiscoveryManager {
     }
 
     pub fn current_state(&self, local_device: &LocalDeviceInfo) -> DiscoveryState {
-        let count = self.discovered_devices.lock().unwrap().len();
+        let count = self.discovered_devices.lock().unwrap_or_else(|e| e.into_inner()).len();
         DiscoveryState {
             is_active: self.is_active,
             service_type: SERVICE_TYPE.to_string(),
             advertised_name: local_device.name.clone(),
             device_count: count,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generates_safe_mdns_instance_names_for_short_and_unicode_ids() {
+        let dev = LocalDeviceInfo {
+            id: "ab".to_string(),
+            name: "Dev Machine 日本語".to_string(),
+            device_model: "Linux".to_string(),
+            platform: Platform::Linux,
+            device_type: DeviceType::Desktop,
+            version: "1.0.0".to_string(),
+            protocol_version: "1.0".to_string(),
+            port: 53317,
+            ip_addresses: vec!["127.0.0.1".to_string()],
+            is_discoverable: true,
+        };
+        let instance = MdnsDiscoveryManager::safe_instance_name(&dev);
+        assert!(instance.ends_with("-ab"));
+        assert!(!instance.contains(' '));
     }
 }

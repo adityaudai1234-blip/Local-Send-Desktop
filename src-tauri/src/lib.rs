@@ -1,6 +1,7 @@
 pub mod adaptive_chunking;
 pub mod audit;
 pub mod commands;
+pub mod diagnostics;
 pub mod discovery;
 pub mod file_system;
 pub mod filesystem_security;
@@ -235,6 +236,11 @@ pub fn run() {
             get_accessibility_settings,
             update_accessibility_settings,
             inspect_file_info,
+            // Phase 9 Diagnostics, Structured Logging & Production Monitoring Commands
+            get_application_logs,
+            set_log_level,
+            clear_application_logs,
+            export_diagnostics_bundle,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeamDrop tauri application");

@@ -32,7 +32,7 @@ pub struct SecurityRepository {
 
 impl SecurityRepository {
     pub fn new(db_path: &str) -> SqlResult<Self> {
-        let conn = Connection::open(db_path)?;
+        let conn = crate::history::database::open_resilient_connection(db_path)?;
         let repo = Self {
             conn: Mutex::new(conn),
         };
@@ -42,6 +42,7 @@ impl SecurityRepository {
 
     pub fn new_in_memory() -> SqlResult<Self> {
         let conn = Connection::open_in_memory()?;
+        let _ = crate::history::database::configure_pragmas(&conn);
         let repo = Self {
             conn: Mutex::new(conn),
         };
@@ -50,10 +51,11 @@ impl SecurityRepository {
     }
 
     fn initialize_schema(&self) -> SqlResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute_batch(
             "
             PRAGMA journal_mode = WAL;
+            PRAGMA busy_timeout = 5000;
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY,
                 applied_at INTEGER NOT NULL
@@ -111,7 +113,7 @@ impl SecurityRepository {
     }
 
     pub fn insert_audit_event(&self, event: &SecurityAuditEvent) -> Result<(), String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO security_audit_logs (
                 event_id, event_type, severity, device_id, device_name, summary, details, timestamp
@@ -142,7 +144,7 @@ impl SecurityRepository {
         &self,
         filter: &SecurityEventFilter,
     ) -> Result<Vec<SecurityAuditEvent>, String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let limit = filter.limit.unwrap_or(200).min(1000) as i64;
 
         let mut stmt = conn
@@ -219,13 +221,13 @@ impl SecurityRepository {
     }
 
     pub fn clear_audit_events(&self) -> Result<usize, String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute("DELETE FROM security_audit_logs", [])
             .map_err(|e| format!("Failed to clear audit log: {}", e))
     }
 
     pub fn load_identity_metadata(&self) -> Result<Option<IdentityMetadataRecord>, String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT device_id, public_key_hex, fingerprint, key_version, created_at, rotated_at, algorithm, storage_mode
              FROM identity_metadata WHERE id = 1",
@@ -248,7 +250,7 @@ impl SecurityRepository {
     }
 
     pub fn save_identity_metadata(&self, meta: &IdentityMetadataRecord) -> Result<(), String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT OR REPLACE INTO identity_metadata (
                 id, device_id, public_key_hex, fingerprint, key_version,
@@ -270,7 +272,7 @@ impl SecurityRepository {
     }
 
     pub fn get_setting_json(&self, key: &str) -> Result<Option<String>, String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT value_json FROM security_settings WHERE key = ?1",
             params![key],
@@ -281,7 +283,7 @@ impl SecurityRepository {
     }
 
     pub fn set_setting_json(&self, key: &str, value_json: &str) -> Result<(), String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT OR REPLACE INTO security_settings (key, value_json, updated_at)
              VALUES (?1, ?2, ?3)",
@@ -292,7 +294,7 @@ impl SecurityRepository {
     }
 
     pub fn record_revoked_device(&self, record: &RevokedDeviceRecord) -> Result<(), String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT OR REPLACE INTO revoked_devices (device_id, previous_fingerprint, reason, revoked_at)
              VALUES (?1, ?2, ?3, ?4)",
@@ -308,7 +310,7 @@ impl SecurityRepository {
     }
 
     pub fn clear_revoked_device(&self, device_id: &str) -> Result<(), String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "DELETE FROM revoked_devices WHERE device_id = ?1",
             params![device_id],
@@ -318,7 +320,7 @@ impl SecurityRepository {
     }
 
     pub fn is_device_revoked(&self, device_id: &str) -> bool {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT 1 FROM revoked_devices WHERE device_id = ?1",
             params![device_id],
@@ -331,7 +333,7 @@ impl SecurityRepository {
     }
 
     pub fn get_revoked_devices(&self) -> Result<Vec<RevokedDeviceRecord>, String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn
             .prepare(
                 "SELECT device_id, previous_fingerprint, reason, revoked_at

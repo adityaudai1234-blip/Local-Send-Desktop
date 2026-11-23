@@ -4,6 +4,8 @@ use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
+use super::storage::expand_tilde_path;
+
 const MAX_TEXT_PREVIEW_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,7 +29,8 @@ pub fn inspect_file_metadata(raw_path: &str) -> Result<FilePreviewMetadata, Stri
         return Err("Empty file path provided".to_string());
     }
 
-    let path = Path::new(trimmed);
+    let expanded = expand_tilde_path(trimmed);
+    let path = expanded.as_path();
     let meta = fs::symlink_metadata(path)
         .map_err(|e| format!("Unable to inspect file permissions or metadata: {}", e))?;
 

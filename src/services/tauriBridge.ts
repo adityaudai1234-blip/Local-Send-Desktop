@@ -44,9 +44,12 @@ import type {
 } from '../types/performance';
 import type {
   AccessibilitySettings,
+  ApplicationLogEntry,
   ApplicationPreferences,
   ApplicationStatus,
+  DiagnosticsExportBundle,
   FilePreviewMetadata,
+  LogLevel,
   NotificationSettings,
   OnboardingStatus,
   SystemIntegrationStatus,
@@ -3110,6 +3113,76 @@ export const tauriBridge = {
     };
   },
 
+  async getApplicationLogs(levelFilter?: LogLevel | 'ALL', limit = 200): Promise<ApplicationLogEntry[]> {
+    if (isTauriEnvironment()) {
+      return await invoke<ApplicationLogEntry[]>('get_application_logs', {
+        levelFilter: levelFilter || 'ALL',
+        limit,
+      });
+    }
+    const order: Record<LogLevel, number> = {
+      ERROR: 1,
+      WARN: 2,
+      INFO: 3,
+      DEBUG: 4,
+      TRACE: 5,
+    };
+    const logs = getWebDiagnosticLogs();
+    const filtered =
+      levelFilter && levelFilter !== 'ALL'
+        ? logs.filter((entry) => order[entry.level] <= order[levelFilter])
+        : logs;
+    return filtered.slice(0, limit);
+  },
+
+  async setLogLevel(level: LogLevel): Promise<LogLevel> {
+    if (isTauriEnvironment()) {
+      const updated = await invoke<string>('set_log_level', { level });
+      return updated as LogLevel;
+    }
+    webLogLevel = level;
+    appendWebDiagnosticLog('INFO', 'diagnostics', `Log level changed to ${level}`);
+    return level;
+  },
+
+  async clearApplicationLogs(): Promise<number> {
+    if (isTauriEnvironment()) {
+      return await invoke<number>('clear_application_logs');
+    }
+    const count = webDiagnosticLogs.length;
+    webDiagnosticLogs = [];
+    return count;
+  },
+
+  async exportDiagnosticsBundle(): Promise<DiagnosticsExportBundle> {
+    if (isTauriEnvironment()) {
+      return await invoke<DiagnosticsExportBundle>('export_diagnostics_bundle');
+    }
+    const dev = getInitialWebDevice();
+    const now = Date.now();
+    return {
+      summary: {
+        appVersion: dev.version,
+        protocolVersion: dev.protocolVersion,
+        os: 'web-preview',
+        arch: 'wasm/js',
+        logLevel: webLogLevel,
+        logFilePath: null,
+        logFileBytes: 0,
+        bufferedEntries: webDiagnosticLogs.length,
+        activeConnections: 0,
+        activeTransfers: 0,
+        trustedDevicesCount: 0,
+        strictIdentityPinning: true,
+        discoveryActive: false,
+        generatedAt: now,
+      },
+      recentLogs: getWebDiagnosticLogs().slice(0, 250),
+      exportedAt: now,
+      sanitized: true,
+    };
+  },
+
   // Event Subscription helper
   async subscribeEvent<T>(eventName: string, handler: (payload: T) => void): Promise<UnlistenFn> {
     if (isTauriEnvironment()) {
@@ -3134,3 +3207,64 @@ export const tauriBridge = {
     }
   },
 };
+
+let webLogLevel: LogLevel = 'INFO';
+let webDiagnosticLogs: ApplicationLogEntry[] = [
+  {
+    id: 'init-log-1',
+    timestamp: Date.now() - 15000,
+    level: 'INFO',
+    component: 'runtime',
+    message: 'BeamDrop web preview session initialized',
+    context: 'bridge=browser-fallback',
+  },
+  {
+    id: 'init-log-2',
+    timestamp: Date.now() - 10000,
+    level: 'INFO',
+    component: 'security',
+    message: 'Strict identity pinning policy active',
+    context: null,
+  },
+];
+
+function sanitizeWebLogText(raw: string): string {
+  if (/BEGIN (PRIVATE|RSA|EC|OPENSSH) KEY/i.test(raw)) {
+    return '[REDACTED CRYPTOGRAPHIC KEY MATERIAL]';
+  }
+  return raw.replace(
+    /(private_key=|privateKey=|secret=|auth_token=|authToken=|session_key=|sessionKey=|password=|token=|Bearer\s+)([^\s,;]+)/gi,
+    '$1[REDACTED]'
+  );
+}
+
+export function appendWebDiagnosticLog(
+  level: LogLevel,
+  component: string,
+  message: string,
+  context?: string
+) {
+  const order: Record<LogLevel, number> = {
+    ERROR: 1,
+    WARN: 2,
+    INFO: 3,
+    DEBUG: 4,
+    TRACE: 5,
+  };
+  if (order[level] > order[webLogLevel]) return;
+  webDiagnosticLogs.unshift({
+    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: Date.now(),
+    level,
+    component,
+    message: sanitizeWebLogText(message),
+    context: context ? sanitizeWebLogText(context) : null,
+  });
+  if (webDiagnosticLogs.length > 1000) {
+    webDiagnosticLogs = webDiagnosticLogs.slice(0, 1000);
+  }
+}
+
+function getWebDiagnosticLogs(): ApplicationLogEntry[] {
+  return [...webDiagnosticLogs];
+}

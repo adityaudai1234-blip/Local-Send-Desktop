@@ -132,10 +132,9 @@ impl FileSender {
                         "fileSize": 0
                     }),
                 );
-                let _ = self
-                    .connection_manager
+                self.connection_manager
                     .send_protocol_message(&session.recipient_device_id, &dir_msg)
-                    .await;
+                    .await?;
                 file_item.is_verified = true;
                 file_item.status = TransferStatus::Completed;
                 continue;
@@ -341,13 +340,12 @@ impl FileSender {
                 session.sender_device_id.clone(),
                 session.recipient_device_id.clone(),
                 MessageType::FileVerification,
-                serde_json::to_value(verif_payload).unwrap(),
+                serde_json::to_value(verif_payload).map_err(|e| e.to_string())?,
             );
 
-            let _ = self
-                .connection_manager
+            self.connection_manager
                 .send_protocol_message(&session.recipient_device_id, &verif_msg)
-                .await;
+                .await?;
         }
 
         let complete_msg = ProtocolMessage::new(
@@ -361,10 +359,9 @@ impl FileSender {
             }),
         );
 
-        let _ = self
-            .connection_manager
+        self.connection_manager
             .send_protocol_message(&session.recipient_device_id, &complete_msg)
-            .await;
+            .await?;
 
         Ok(())
     }

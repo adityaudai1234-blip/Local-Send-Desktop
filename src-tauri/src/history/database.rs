@@ -1,6 +1,59 @@
 use rusqlite::{Connection, Result as SqlResult};
 
+pub fn configure_pragmas(conn: &Connection) -> SqlResult<()> {
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA busy_timeout = 5000;
+         PRAGMA foreign_keys = ON;",
+    )
+}
+
+/// Opens a file-backed SQLite database and runs `PRAGMA quick_check`.
+/// If the file is corrupted on disk, backs it up as `.corrupt.<timestamp>.bak`
+/// and initializes a clean database rather than failing startup.
+pub fn open_resilient_connection(db_path: &str) -> SqlResult<Connection> {
+    if let Some(parent) = std::path::Path::new(db_path).parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+
+    match Connection::open(db_path) {
+        Ok(conn) => {
+            let _ = configure_pragmas(&conn);
+            let check_ok = conn
+                .query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
+                .map(|res| res.eq_ignore_ascii_case("ok"))
+                .unwrap_or(false);
+
+            if check_ok {
+                return Ok(conn);
+            }
+            drop(conn);
+        }
+        Err(_) => {}
+    }
+
+    let p = std::path::Path::new(db_path);
+    if p.exists() {
+        let backup = format!(
+            "{}.corrupt.{}.bak",
+            db_path,
+            chrono::Utc::now().timestamp()
+        );
+        let _ = std::fs::rename(p, &backup);
+        let _ = std::fs::remove_file(format!("{}-wal", db_path));
+        let _ = std::fs::remove_file(format!("{}-shm", db_path));
+    }
+
+    let fresh = Connection::open(db_path)?;
+    configure_pragmas(&fresh)?;
+    Ok(fresh)
+}
+
 pub fn init_database(conn: &Connection) -> SqlResult<()> {
+    let _ = configure_pragmas(conn);
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
 

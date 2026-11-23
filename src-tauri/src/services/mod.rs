@@ -2,7 +2,9 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 use crate::audit::{SecurityAuditLogger, SecurityRepository};
+use crate::diagnostics::{DiagnosticsLogger, LogLevel};
 use crate::discovery::MdnsDiscoveryManager;
+use crate::file_system::storage::get_app_data_directory;
 use crate::history::repository::HistoryRepository;
 use crate::models::{DeviceType, LocalDeviceInfo, NetworkInterfaceInfo, Platform};
 use crate::networking::ConnectionManager;
@@ -30,6 +32,7 @@ pub struct AppState {
     pub secure_session_manager: Arc<SecureSessionManager>,
     pub privacy_manager: Arc<PrivacyManager>,
     pub preferences_manager: Arc<PreferencesManager>,
+    pub diagnostics: Arc<DiagnosticsLogger>,
 }
 
 impl AppState {
@@ -39,12 +42,21 @@ impl AppState {
         let platform = Platform::default();
         let ip_addresses = detect_local_ips();
 
+        let data_dir = get_app_data_directory();
+        let logs_dir = data_dir.join("logs");
+        let diagnostics = Arc::new(DiagnosticsLogger::new(Some(logs_dir)));
+
+        let sec_db_path = data_dir.join("beamdrop_security.sqlite");
         let security_repo = Arc::new(
-            SecurityRepository::new("beamdrop_security.sqlite")
-                .unwrap_or_else(|_| {
-                    SecurityRepository::new_in_memory()
-                        .expect("in-memory security sqlite failed")
-                }),
+            SecurityRepository::new(&sec_db_path.to_string_lossy()).unwrap_or_else(|err| {
+                diagnostics.log(
+                    LogLevel::WARN,
+                    "storage",
+                    "Falling back to in-memory security repository",
+                    Some(&err.to_string()),
+                );
+                SecurityRepository::new_in_memory().expect("in-memory security sqlite failed")
+            }),
         );
         let security_audit = Arc::new(SecurityAuditLogger::new(Arc::clone(&security_repo)));
         let identity_manager = Arc::new(IdentityManager::new(
@@ -79,11 +91,18 @@ impl AppState {
             Arc::clone(&secure_session_manager),
         ));
         let trusted_mgr = Arc::new(TrustedDeviceManager::new());
+
+        let tx_db_path = data_dir.join("beamdrop_transfers.sqlite");
         let history_repo = Arc::new(
-            HistoryRepository::new("beamdrop_transfers.sqlite")
-                .unwrap_or_else(|_| {
-                    HistoryRepository::new_in_memory().expect("in-memory sqlite failed")
-                }),
+            HistoryRepository::new(&tx_db_path.to_string_lossy()).unwrap_or_else(|err| {
+                diagnostics.log(
+                    LogLevel::WARN,
+                    "storage",
+                    "Falling back to in-memory history repository",
+                    Some(&err.to_string()),
+                );
+                HistoryRepository::new_in_memory().expect("in-memory sqlite failed")
+            }),
         );
         let notif_mgr = Arc::new(NotificationManager::new());
         let mut notif_settings = preferences_manager.get_notification_settings();
@@ -99,6 +118,13 @@ impl AppState {
             trusted_mgr.clone(),
             security_repo.clone(),
         ));
+
+        diagnostics.log(
+            LogLevel::INFO,
+            "runtime",
+            "BeamDrop backend services initialized",
+            Some(&format!("platform={}", std::env::consts::OS)),
+        );
 
         Self {
             local_device: Arc::new(Mutex::new(local_device)),
@@ -116,15 +142,16 @@ impl AppState {
             secure_session_manager,
             privacy_manager,
             preferences_manager,
+            diagnostics,
         }
     }
 
     pub fn get_local_device(&self) -> LocalDeviceInfo {
-        self.local_device.lock().unwrap().clone()
+        self.local_device.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn set_device_name(&self, new_name: String) -> LocalDeviceInfo {
-        let mut dev = self.local_device.lock().unwrap();
+        let mut dev = self.local_device.lock().unwrap_or_else(|e| e.into_inner());
         dev.name = new_name.trim().to_string();
         dev.clone()
     }

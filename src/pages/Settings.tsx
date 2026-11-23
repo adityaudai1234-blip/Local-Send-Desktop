@@ -18,6 +18,11 @@ import {
   Sparkles,
   Keyboard,
   Accessibility,
+  Terminal,
+  Copy,
+  Download,
+  Trash2,
+  RefreshCw,
 } from 'lucide-react';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useDeviceStore } from '../stores/deviceStore';
@@ -25,11 +30,16 @@ import { useTransferStore } from '../stores/transferStore';
 import { useSecurityStore } from '../stores/securityStore';
 import { usePerformanceStore } from '../stores/performanceStore';
 import { useAppStore } from '../stores/appStore';
-import { isTauriEnvironment } from '../services/tauriBridge';
+import { isTauriEnvironment, tauriBridge } from '../services/tauriBridge';
 import { Button, PageHeader, SettingsSection, Tabs } from '../components/ui';
 import type { SecurityPrivacySettings } from '../types/security';
 import type { TransferPriority } from '../types/transfer';
-import type { ThemeMode } from '../types/desktop';
+import type {
+  ApplicationLogEntry,
+  DiagnosticsExportBundle,
+  LogLevel,
+  ThemeMode,
+} from '../types/desktop';
 
 type SettingsCategory =
   | 'general'
@@ -39,6 +49,7 @@ type SettingsCategory =
   | 'notifications'
   | 'security'
   | 'appearance'
+  | 'diagnostics'
   | 'about';
 
 export const Settings: React.FC = () => {
@@ -86,12 +97,42 @@ export const Settings: React.FC = () => {
   const [dirInput, setDirInput] = useState(downloadDirectory || '~/Downloads/BeamDrop');
   const [dirSavedNotice, setDirSavedNotice] = useState(false);
 
+  const [diagLogs, setDiagLogs] = useState<ApplicationLogEntry[]>([]);
+  const [diagBundle, setDiagBundle] = useState<DiagnosticsExportBundle | null>(null);
+  const [diagFilter, setDiagFilter] = useState<LogLevel | 'ALL'>('ALL');
+  const [diagSearch, setDiagSearch] = useState('');
+  const [diagLevel, setDiagLevel] = useState<LogLevel>('INFO');
+  const [diagBusy, setDiagBusy] = useState(false);
+  const [diagNotice, setDiagNotice] = useState<string | null>(null);
+
   const isNative = isTauriEnvironment();
+
+  const loadDiagnostics = async (levelOverride?: LogLevel | 'ALL') => {
+    setDiagBusy(true);
+    try {
+      const targetFilter = levelOverride ?? diagFilter;
+      const [logs, bundle] = await Promise.all([
+        tauriBridge.getApplicationLogs(targetFilter, 250),
+        tauriBridge.exportDiagnosticsBundle(),
+      ]);
+      setDiagLogs(logs);
+      setDiagBundle(bundle);
+      setDiagLevel(bundle.summary.logLevel);
+    } finally {
+      setDiagBusy(false);
+    }
+  };
 
   useEffect(() => {
     refreshSecurity();
     refreshPerformance();
   }, [refreshSecurity, refreshPerformance]);
+
+  useEffect(() => {
+    if (activeCategory === 'diagnostics') {
+      loadDiagnostics();
+    }
+  }, [activeCategory]);
 
   useEffect(() => {
     if (localDevice?.name) {
@@ -195,6 +236,7 @@ export const Settings: React.FC = () => {
           { id: 'notifications', label: 'Notifications', icon: <Bell className="w-3.5 h-3.5" /> },
           { id: 'security', label: 'Security & Privacy', icon: <Shield className="w-3.5 h-3.5" /> },
           { id: 'appearance', label: 'Appearance', icon: <Palette className="w-3.5 h-3.5" /> },
+          { id: 'diagnostics', label: 'Diagnostics', icon: <Terminal className="w-3.5 h-3.5" /> },
           { id: 'about', label: 'About', icon: <Info className="w-3.5 h-3.5" /> },
         ]}
       />
@@ -1184,6 +1226,207 @@ export const Settings: React.FC = () => {
             </Button>
           </div>
         </SettingsSection>
+      )}
+
+      {/* 9. Diagnostics & Logs */}
+      {activeCategory === 'diagnostics' && (
+        <div className="space-y-6">
+          <SettingsSection
+            title="Diagnostics & Structured Logs"
+            description="Inspect local runtime logs (with automatic redaction of keys and tokens), adjust verbosity, or export a sanitized bundle."
+            icon={<Terminal className="w-4 h-4 text-cyan-500" />}
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50">
+                <span className="text-neutral-500 block">Runtime OS / Arch</span>
+                <span className="font-mono font-medium text-neutral-900 dark:text-white mt-0.5 block">
+                  {diagBundle?.summary.os || (isNative ? 'native' : 'web')} / {diagBundle?.summary.arch || 'js'}
+                </span>
+              </div>
+              <div className="p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50">
+                <span className="text-neutral-500 block">Buffered Entries</span>
+                <span className="font-mono font-medium text-neutral-900 dark:text-white mt-0.5 block">
+                  {diagBundle?.summary.bufferedEntries ?? diagLogs.length}
+                </span>
+              </div>
+              <div className="p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50">
+                <span className="text-neutral-500 block">Identity Pinning</span>
+                <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400 mt-0.5 block">
+                  {diagBundle?.summary.strictIdentityPinning ? 'Enforced' : 'Standard'}
+                </span>
+              </div>
+              <div className="p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50">
+                <span className="text-neutral-500 block">Active Peers / Transfers</span>
+                <span className="font-mono font-medium text-neutral-900 dark:text-white mt-0.5 block">
+                  {diagBundle?.summary.activeConnections ?? 0} / {diagBundle?.summary.activeTransfers ?? 0}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <label className="text-neutral-500 font-medium" htmlFor="diag-log-level">
+                  Log Level:
+                </label>
+                <select
+                  id="diag-log-level"
+                  value={diagLevel}
+                  onChange={async (e) => {
+                    const next = e.target.value as LogLevel;
+                    const saved = await tauriBridge.setLogLevel(next);
+                    setDiagLevel(saved);
+                    await loadDiagnostics();
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white font-mono text-xs"
+                >
+                  <option value="ERROR">ERROR</option>
+                  <option value="WARN">WARN</option>
+                  <option value="INFO">INFO</option>
+                  <option value="DEBUG">DEBUG</option>
+                  <option value="TRACE">TRACE</option>
+                </select>
+
+                <select
+                  aria-label="Filter logs by severity"
+                  value={diagFilter}
+                  onChange={(e) => {
+                    const f = e.target.value as LogLevel | 'ALL';
+                    setDiagFilter(f);
+                    loadDiagnostics(f);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs"
+                >
+                  <option value="ALL">All Severities</option>
+                  <option value="ERROR">Errors Only</option>
+                  <option value="WARN">Warnings &amp; Errors</option>
+                  <option value="INFO">Info &amp; Above</option>
+                  <option value="DEBUG">Debug &amp; Above</option>
+                  <option value="TRACE">Trace (All)</option>
+                </select>
+
+                <input
+                  type="text"
+                  value={diagSearch}
+                  onChange={(e) => setDiagSearch(e.target.value)}
+                  placeholder="Filter component or message..."
+                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs w-48"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${diagBusy ? 'animate-spin' : ''}`} />}
+                  onClick={() => loadDiagnostics()}
+                >
+                  Refresh
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<Copy className="w-3.5 h-3.5" />}
+                  onClick={async () => {
+                    const bundle = await tauriBridge.exportDiagnosticsBundle();
+                    if (navigator.clipboard) {
+                      await navigator.clipboard.writeText(JSON.stringify(bundle, null, 2));
+                      setDiagNotice('Sanitized diagnostics bundle copied to clipboard.');
+                      setTimeout(() => setDiagNotice(null), 2500);
+                    }
+                  }}
+                >
+                  Copy Bundle
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<Download className="w-3.5 h-3.5" />}
+                  onClick={async () => {
+                    const bundle = await tauriBridge.exportDiagnosticsBundle();
+                    const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+                      type: 'application/json',
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `beamdrop-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    setDiagNotice('Sanitized diagnostics exported.');
+                    setTimeout(() => setDiagNotice(null), 2500);
+                  }}
+                >
+                  Export JSON
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                  onClick={async () => {
+                    await tauriBridge.clearApplicationLogs();
+                    setDiagLogs([]);
+                    await loadDiagnostics();
+                    setDiagNotice('Application logs cleared.');
+                    setTimeout(() => setDiagNotice(null), 2000);
+                  }}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
+
+            {diagNotice && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                {diagNotice}
+              </p>
+            )}
+
+            <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-950 text-neutral-200 font-mono text-[11px] max-h-80 overflow-y-auto divide-y divide-neutral-800/70">
+              {diagLogs
+                .filter((entry) => {
+                  if (!diagSearch.trim()) return true;
+                  const q = diagSearch.trim().toLowerCase();
+                  return (
+                    entry.component.toLowerCase().includes(q) ||
+                    entry.message.toLowerCase().includes(q) ||
+                    (entry.context || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((entry) => {
+                  const levelCls =
+                    entry.level === 'ERROR'
+                      ? 'text-rose-400'
+                      : entry.level === 'WARN'
+                        ? 'text-amber-400'
+                        : entry.level === 'DEBUG' || entry.level === 'TRACE'
+                          ? 'text-neutral-400'
+                          : 'text-cyan-400';
+                  return (
+                    <div key={entry.id} className="px-3 py-2 flex items-start gap-2.5">
+                      <span className="text-neutral-500 shrink-0 tabular-nums">
+                        {new Date(entry.timestamp).toLocaleTimeString()}
+                      </span>
+                      <span className={`font-semibold w-12 shrink-0 ${levelCls}`}>
+                        {entry.level}
+                      </span>
+                      <span className="text-neutral-400 shrink-0">[{entry.component}]</span>
+                      <div className="min-w-0 flex-1 break-words">
+                        <span className="text-neutral-100">{entry.message}</span>
+                        {entry.context && (
+                          <span className="text-neutral-500 ml-2">{entry.context}</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              {diagLogs.length === 0 && (
+                <div className="px-4 py-8 text-center text-neutral-500">
+                  No log entries matching the selected severity filter.
+                </div>
+              )}
+            </div>
+          </SettingsSection>
+        </div>
       )}
     </div>
   );

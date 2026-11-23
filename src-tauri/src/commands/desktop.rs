@@ -1,5 +1,6 @@
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::diagnostics::{ApplicationLogEntry, DiagnosticsExportBundle, DiagnosticsSummary, LogLevel};
 use crate::file_system::preview::{inspect_file_metadata, FilePreviewMetadata};
 use crate::networking::connection::ConnectionState;
 use crate::preferences::{
@@ -222,4 +223,84 @@ pub async fn update_accessibility_settings(
 #[tauri::command]
 pub async fn inspect_file_info(path: String) -> Result<FilePreviewMetadata, String> {
     inspect_file_metadata(&path)
+}
+
+#[tauri::command]
+pub async fn get_application_logs(
+    level_filter: Option<String>,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<ApplicationLogEntry>, String> {
+    let filter = level_filter
+        .as_deref()
+        .filter(|s| !s.is_empty() && *s != "ALL")
+        .map(LogLevel::from_str_lossy);
+    Ok(state.diagnostics.get_logs(filter, limit.unwrap_or(200)))
+}
+
+#[tauri::command]
+pub async fn set_log_level(
+    level: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let parsed = LogLevel::from_str_lossy(&level);
+    state.diagnostics.set_level(parsed);
+    Ok(parsed.as_str().to_string())
+}
+
+#[tauri::command]
+pub async fn clear_application_logs(
+    state: State<'_, AppState>,
+) -> Result<usize, String> {
+    Ok(state.diagnostics.clear_logs())
+}
+
+#[tauri::command]
+pub async fn export_diagnostics_bundle(
+    state: State<'_, AppState>,
+) -> Result<DiagnosticsExportBundle, String> {
+    let local = state.get_local_device();
+    let (log_file_path, log_file_bytes) = state.diagnostics.active_log_file_info();
+    let active_connections = state
+        .connection_manager
+        .get_connections()
+        .into_iter()
+        .filter(|c| matches!(c.state, ConnectionState::Connected))
+        .count();
+    let active_transfers = state.transfer_manager.get_background_transfer_status().active_transfers_count;
+    let trusted_devices_count = state.trusted_devices_manager.get_trusted_devices().len();
+    let strict_identity_pinning = state.privacy_manager.get_settings().strict_identity_pinning;
+    let discovery_active = state
+        .discovery_manager
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .current_state(&local)
+        .is_active;
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let summary = DiagnosticsSummary {
+        app_version: local.version,
+        protocol_version: local.protocol_version,
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        log_level: state.diagnostics.get_level(),
+        log_file_path,
+        log_file_bytes,
+        buffered_entries: state.diagnostics.buffered_count(),
+        active_connections,
+        active_transfers,
+        trusted_devices_count,
+        strict_identity_pinning,
+        discovery_active,
+        generated_at: now,
+    };
+
+    let recent_logs = state.diagnostics.get_logs(None, 250);
+
+    Ok(DiagnosticsExportBundle {
+        summary,
+        recent_logs,
+        exported_at: now,
+        sanitized: true,
+    })
 }

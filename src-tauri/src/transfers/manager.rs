@@ -127,12 +127,12 @@ impl TransferManager {
     }
 
     pub fn set_app_handle(&self, handle: AppHandle) {
-        let mut lock = self.app_handle.lock().unwrap();
+        let mut lock = self.app_handle.lock().unwrap_or_else(|e| e.into_inner());
         *lock = Some(handle);
     }
 
     fn emit_event<T: serde::Serialize + Clone>(&self, event_name: &str, payload: T) {
-        let guard = self.app_handle.lock().unwrap().clone();
+        let guard = self.app_handle.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(handle) = guard {
             let _ = handle.emit(event_name, payload);
             if matches!(
@@ -150,7 +150,7 @@ impl TransferManager {
     }
 
     fn notify(&self, dedup_key: &str, title: &str, body: &str, level: &str) {
-        let handle_guard = self.app_handle.lock().unwrap();
+        let handle_guard = self.app_handle.lock().unwrap_or_else(|e| e.into_inner());
         self.notifications
             .send_notification(handle_guard.as_ref(), dedup_key, title, body, level);
     }
@@ -158,7 +158,7 @@ impl TransferManager {
     // --- File Selection ---
 
     pub fn add_selected_files(&self, file_paths: Vec<String>) -> Result<Vec<SelectedFile>, String> {
-        let mut lock = self.selected_files.lock().unwrap();
+        let mut lock = self.selected_files.lock().unwrap_or_else(|e| e.into_inner());
 
         for path in file_paths {
             match SelectedFile::from_path(&path) {
@@ -175,17 +175,17 @@ impl TransferManager {
     }
 
     pub fn get_selected_files(&self) -> Vec<SelectedFile> {
-        self.selected_files.lock().unwrap().clone()
+        self.selected_files.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn remove_selected_file(&self, file_id: &str) -> Vec<SelectedFile> {
-        let mut lock = self.selected_files.lock().unwrap();
+        let mut lock = self.selected_files.lock().unwrap_or_else(|e| e.into_inner());
         lock.retain(|f| f.id != file_id);
         lock.clone()
     }
 
     pub fn clear_selected_files(&self) {
-        let mut lock = self.selected_files.lock().unwrap();
+        let mut lock = self.selected_files.lock().unwrap_or_else(|e| e.into_inner());
         lock.clear();
     }
 
@@ -193,7 +193,7 @@ impl TransferManager {
 
     pub fn add_selected_folder(&self, folder_path: &str) -> Result<Vec<FolderMetadata>, String> {
         let metadata = scan_directory(Path::new(folder_path))?;
-        let mut lock = self.selected_folders.lock().unwrap();
+        let mut lock = self.selected_folders.lock().unwrap_or_else(|e| e.into_inner());
         if !lock.iter().any(|f| f.root_path == metadata.root_path) {
             lock.push(metadata);
         }
@@ -201,17 +201,17 @@ impl TransferManager {
     }
 
     pub fn get_selected_folders(&self) -> Vec<FolderMetadata> {
-        self.selected_folders.lock().unwrap().clone()
+        self.selected_folders.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn remove_selected_folder(&self, root_path: &str) -> Vec<FolderMetadata> {
-        let mut lock = self.selected_folders.lock().unwrap();
+        let mut lock = self.selected_folders.lock().unwrap_or_else(|e| e.into_inner());
         lock.retain(|f| f.root_path != root_path);
         lock.clone()
     }
 
     pub fn clear_selected_folders(&self) {
-        let mut lock = self.selected_folders.lock().unwrap();
+        let mut lock = self.selected_folders.lock().unwrap_or_else(|e| e.into_inner());
         lock.clear();
     }
 
@@ -245,7 +245,7 @@ impl TransferManager {
             .try_fold(0u64, |acc, f| acc.checked_add(f.size))
             .ok_or_else(|| "Total transfer size exceeds 64-bit limit".to_string())?;
 
-        let default_prio = self.optimization_settings.lock().unwrap().default_priority;
+        let default_prio = self.optimization_settings.lock().unwrap_or_else(|e| e.into_inner()).default_priority;
         let priority = priority.unwrap_or(default_prio);
 
         let names: Vec<String> = files_to_send.iter().map(|f| f.name.clone()).collect();
@@ -294,16 +294,16 @@ impl TransferManager {
         };
 
         {
-            let mut lock = self.active_sessions.lock().unwrap();
+            let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             self.scheduler
                 .enqueue_with_size(transfer_id.clone(), priority, total_bytes, dedup_key, &lock)?;
             lock.insert(transfer_id.clone(), session.clone());
         }
 
         {
-            let mut c_lock = self.cancellation_tokens.lock().unwrap();
+            let mut c_lock = self.cancellation_tokens.lock().unwrap_or_else(|e| e.into_inner());
             c_lock.insert(transfer_id.clone(), Arc::new(AtomicBool::new(false)));
-            let mut p_lock = self.pause_tokens.lock().unwrap();
+            let mut p_lock = self.pause_tokens.lock().unwrap_or_else(|e| e.into_inner());
             p_lock.insert(transfer_id.clone(), Arc::new(AtomicBool::new(false)));
         }
 
@@ -341,7 +341,7 @@ impl TransferManager {
         }
 
         let transfer_id = Uuid::new_v4().to_string();
-        let default_prio = self.optimization_settings.lock().unwrap().default_priority;
+        let default_prio = self.optimization_settings.lock().unwrap_or_else(|e| e.into_inner()).default_priority;
         let priority = priority.unwrap_or(default_prio);
 
         let root_folder_name = if folders_to_send.len() == 1 {
@@ -403,16 +403,16 @@ impl TransferManager {
         };
 
         {
-            let mut lock = self.active_sessions.lock().unwrap();
+            let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             self.scheduler
                 .enqueue_with_size(transfer_id.clone(), priority, total_bytes, dedup_key, &lock)?;
             lock.insert(transfer_id.clone(), session.clone());
         }
 
         {
-            let mut c_lock = self.cancellation_tokens.lock().unwrap();
+            let mut c_lock = self.cancellation_tokens.lock().unwrap_or_else(|e| e.into_inner());
             c_lock.insert(transfer_id.clone(), Arc::new(AtomicBool::new(false)));
-            let mut p_lock = self.pause_tokens.lock().unwrap();
+            let mut p_lock = self.pause_tokens.lock().unwrap_or_else(|e| e.into_inner());
             p_lock.insert(transfer_id.clone(), Arc::new(AtomicBool::new(false)));
         }
 
@@ -428,7 +428,7 @@ impl TransferManager {
 
     pub async fn handle_peer_accepted(&self, transfer_id: &str) -> Result<(), String> {
         let mut session = {
-            let mut lock = self.active_sessions.lock().unwrap();
+            let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             let s = lock
                 .get_mut(transfer_id)
                 .ok_or_else(|| format!("Session {} not found", transfer_id))?;
@@ -467,14 +467,14 @@ impl TransferManager {
             .unwrap_or(0);
 
         let is_cancelled = {
-            let lock = self.cancellation_tokens.lock().unwrap();
+            let lock = self.cancellation_tokens.lock().unwrap_or_else(|e| e.into_inner());
             lock.get(transfer_id)
                 .cloned()
                 .unwrap_or_else(|| Arc::new(AtomicBool::new(false)))
         };
 
         let is_paused = {
-            let lock = self.pause_tokens.lock().unwrap();
+            let lock = self.pause_tokens.lock().unwrap_or_else(|e| e.into_inner());
             lock.get(transfer_id)
                 .cloned()
                 .unwrap_or_else(|| Arc::new(AtomicBool::new(false)))
@@ -500,7 +500,7 @@ impl TransferManager {
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             }
 
-            let opt_snapshot = opt_settings_arc.lock().unwrap().clone();
+            let opt_snapshot = opt_settings_arc.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let handle_for_progress = app_handle_opt.clone();
             let tm_for_progress = throughput_monitor.clone();
             let sessions_for_progress = active_sessions.clone();
@@ -521,7 +521,7 @@ impl TransferManager {
                     move |progress| {
                         // Sync live session snapshot
                         let snapshot_perf = {
-                            let mut s_lock = sessions_for_progress.lock().unwrap();
+                            let mut s_lock = sessions_for_progress.lock().unwrap_or_else(|e| e.into_inner());
                             if let Some(s) = s_lock.get_mut(&tx_id_inner) {
                                 s.bytes_transferred = progress.bytes_transferred;
                                 s.speed_bytes_per_sec = progress.speed_bytes_per_sec;
@@ -536,7 +536,7 @@ impl TransferManager {
                             )
                         };
 
-                        if let Some(ref handle) = *handle_for_progress.lock().unwrap() {
+                        if let Some(ref handle) = *handle_for_progress.lock().unwrap_or_else(|e| e.into_inner()) {
                             let _ = handle.emit("transfer-progress", progress.clone());
                             if tm_for_progress.should_emit_channel("transfer_speed_update") {
                                 let _ = handle.emit("transfer_speed_update", progress);
@@ -577,7 +577,7 @@ impl TransferManager {
             transfer_queue.release_slot();
             throughput_monitor.reset_transfer_speed(&tx_id);
 
-            let mut lock = active_sessions.lock().unwrap();
+            let mut lock = active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(s) = lock.get_mut(&tx_id) {
                 s.bytes_transferred = session.bytes_transferred;
                 s.speed_bytes_per_sec = 0;
@@ -592,7 +592,7 @@ impl TransferManager {
                             .root_folder_name
                             .clone()
                             .unwrap_or_else(|| format!("{} file(s)", s.files.len()));
-                        if let Some(ref handle) = *app_handle_opt.lock().unwrap() {
+                        if let Some(ref handle) = *app_handle_opt.lock().unwrap_or_else(|e| e.into_inner()) {
                             let _ = handle.emit("transfer-completed", s.clone());
                             notifications.send_notification(
                                 Some(handle),
@@ -612,7 +612,7 @@ impl TransferManager {
                             TransferStatus::Failed
                         };
                         s.error_message = Some(err.clone());
-                        if let Some(ref handle) = *app_handle_opt.lock().unwrap() {
+                        if let Some(ref handle) = *app_handle_opt.lock().unwrap_or_else(|e| e.into_inner()) {
                             let _ = handle.emit(
                                 "transfer-failed",
                                 serde_json::json!({ "transferId": tx_id, "error": err }),
@@ -637,7 +637,7 @@ impl TransferManager {
     }
 
     pub fn handle_peer_rejected(&self, transfer_id: &str, reason: &str) {
-        let mut lock = self.active_sessions.lock().unwrap();
+        let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = lock.get_mut(transfer_id) {
             s.status = TransferStatus::Cancelled;
             s.error_message = Some(format!("Declined: {}", reason));
@@ -663,7 +663,7 @@ impl TransferManager {
             .clone()
             .unwrap_or_else(|| format!("{} file(s)", session.files.len()));
 
-        let mut lock = self.pending_requests.lock().unwrap();
+        let mut lock = self.pending_requests.lock().unwrap_or_else(|e| e.into_inner());
         lock.insert(tx_id.clone(), session.clone());
         drop(lock);
 
@@ -678,7 +678,7 @@ impl TransferManager {
 
     pub async fn accept_transfer(&self, transfer_id: &str) -> Result<TransferSession, String> {
         let mut session = {
-            let mut lock = self.pending_requests.lock().unwrap();
+            let mut lock = self.pending_requests.lock().unwrap_or_else(|e| e.into_inner());
             lock.remove(transfer_id)
                 .ok_or_else(|| format!("Pending transfer {} not found", transfer_id))?
         };
@@ -699,7 +699,7 @@ impl TransferManager {
         }
 
         {
-            let mut lock = self.active_sessions.lock().unwrap();
+            let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             let dedup_key = TransferScheduler::make_dedup_key(
                 &session.sender_device_id,
                 &[session
@@ -753,7 +753,7 @@ impl TransferManager {
 
     pub async fn reject_transfer(&self, transfer_id: &str, reason: &str) -> Result<(), String> {
         let session_opt = {
-            let mut lock = self.pending_requests.lock().unwrap();
+            let mut lock = self.pending_requests.lock().unwrap_or_else(|e| e.into_inner());
             lock.remove(transfer_id)
         };
 
@@ -794,7 +794,7 @@ impl TransferManager {
     // --- Controls: Pause / Resume / Cancel / Priority / Retry / Queue ---
 
     pub fn pause_transfer(&self, transfer_id: &str) -> Result<(), String> {
-        let mut lock = self.active_sessions.lock().unwrap();
+        let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         let s = lock
             .get_mut(transfer_id)
             .ok_or_else(|| format!("Active transfer {} not found", transfer_id))?;
@@ -802,7 +802,7 @@ impl TransferManager {
         s.status = TransferStatus::Paused;
         s.speed_bytes_per_sec = 0;
 
-        if let Some(token) = self.pause_tokens.lock().unwrap().get(transfer_id) {
+        if let Some(token) = self.pause_tokens.lock().unwrap_or_else(|e| e.into_inner()).get(transfer_id) {
             token.store(true, Ordering::SeqCst);
         }
 
@@ -812,14 +812,14 @@ impl TransferManager {
     }
 
     pub fn resume_transfer(&self, transfer_id: &str) -> Result<(), String> {
-        let mut lock = self.active_sessions.lock().unwrap();
+        let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         let s = lock
             .get_mut(transfer_id)
             .ok_or_else(|| format!("Active transfer {} not found", transfer_id))?;
 
         s.status = TransferStatus::Transferring;
 
-        if let Some(token) = self.pause_tokens.lock().unwrap().get(transfer_id) {
+        if let Some(token) = self.pause_tokens.lock().unwrap_or_else(|e| e.into_inner()).get(transfer_id) {
             token.store(false, Ordering::SeqCst);
         }
 
@@ -829,13 +829,13 @@ impl TransferManager {
     }
 
     pub fn cancel_transfer(&self, transfer_id: &str) -> Result<(), String> {
-        if let Some(token) = self.cancellation_tokens.lock().unwrap().get(transfer_id) {
+        if let Some(token) = self.cancellation_tokens.lock().unwrap_or_else(|e| e.into_inner()).get(transfer_id) {
             token.store(true, Ordering::SeqCst);
         }
 
         self.throughput_monitor.reset_transfer_speed(transfer_id);
 
-        let mut lock = self.active_sessions.lock().unwrap();
+        let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = lock.get_mut(transfer_id) {
             s.status = TransferStatus::Cancelled;
             s.speed_bytes_per_sec = 0;
@@ -849,7 +849,7 @@ impl TransferManager {
     }
 
     pub fn cancel_transfer_batch(&self) -> usize {
-        let lock = self.active_sessions.lock().unwrap();
+        let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         let ids: Vec<String> = lock.keys().cloned().collect();
         drop(lock);
 
@@ -864,7 +864,7 @@ impl TransferManager {
 
     pub fn cancel_transfers_for_device(&self, device_id: &str) -> usize {
         let matching_ids: Vec<String> = {
-            let lock = self.active_sessions.lock().unwrap();
+            let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             lock.iter()
                 .filter(|(_, s)| {
                     (s.sender_device_id == device_id || s.recipient_device_id == device_id)
@@ -890,7 +890,7 @@ impl TransferManager {
 
     pub fn pause_all_transfers(&self) -> usize {
         let ids: Vec<String> = {
-            let lock = self.active_sessions.lock().unwrap();
+            let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             lock.iter()
                 .filter(|(_, s)| {
                     matches!(
@@ -915,7 +915,7 @@ impl TransferManager {
 
     pub fn resume_all_transfers(&self) -> usize {
         let ids: Vec<String> = {
-            let lock = self.active_sessions.lock().unwrap();
+            let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             lock.iter()
                 .filter(|(_, s)| matches!(s.status, TransferStatus::Paused))
                 .map(|(id, _)| id.clone())
@@ -937,7 +937,7 @@ impl TransferManager {
         priority: TransferPriority,
     ) -> Result<usize, String> {
         let pos = self.scheduler.update_priority(transfer_id, priority)?;
-        let mut lock = self.active_sessions.lock().unwrap();
+        let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = lock.get_mut(transfer_id) {
             s.priority = priority;
             let _ = self.history.save_session(s);
@@ -954,7 +954,7 @@ impl TransferManager {
             .ok_or_else(|| format!("Transfer {} not found for retry", transfer_id))?;
 
         let prev_retries = {
-            let lock = self.retry_counters.lock().unwrap();
+            let lock = self.retry_counters.lock().unwrap_or_else(|e| e.into_inner());
             lock.get(transfer_id).copied().unwrap_or(0)
         };
         let next_retries = prev_retries + 1;
@@ -1018,7 +1018,7 @@ impl TransferManager {
         );
 
         {
-            let mut lock = self.active_sessions.lock().unwrap();
+            let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             let _ = self.scheduler.enqueue_with_size(
                 new_id.clone(),
                 new_session.priority,
@@ -1030,9 +1030,9 @@ impl TransferManager {
         }
 
         {
-            let mut c_lock = self.cancellation_tokens.lock().unwrap();
+            let mut c_lock = self.cancellation_tokens.lock().unwrap_or_else(|e| e.into_inner());
             c_lock.insert(new_id.clone(), Arc::new(AtomicBool::new(false)));
-            let mut p_lock = self.pause_tokens.lock().unwrap();
+            let mut p_lock = self.pause_tokens.lock().unwrap_or_else(|e| e.into_inner());
             p_lock.insert(new_id.clone(), Arc::new(AtomicBool::new(false)));
         }
 
@@ -1046,17 +1046,17 @@ impl TransferManager {
     pub fn remove_transfer(&self, transfer_id: &str) -> Result<bool, String> {
         self.scheduler.remove(transfer_id);
         self.throughput_monitor.reset_transfer_speed(transfer_id);
-        let mut lock = self.active_sessions.lock().unwrap();
+        let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         let removed = lock.remove(transfer_id).is_some();
-        self.cancellation_tokens.lock().unwrap().remove(transfer_id);
-        self.pause_tokens.lock().unwrap().remove(transfer_id);
-        self.retry_counters.lock().unwrap().remove(transfer_id);
+        self.cancellation_tokens.lock().unwrap_or_else(|e| e.into_inner()).remove(transfer_id);
+        self.pause_tokens.lock().unwrap_or_else(|e| e.into_inner()).remove(transfer_id);
+        self.retry_counters.lock().unwrap_or_else(|e| e.into_inner()).remove(transfer_id);
         Ok(removed)
     }
 
     pub fn prepare_safe_shutdown(&self) {
         self.pause_all_transfers();
-        let lock = self.active_sessions.lock().unwrap();
+        let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         for session in lock.values() {
             let _ = self.history.save_session(session);
         }
@@ -1065,24 +1065,24 @@ impl TransferManager {
     // --- Query, Queue, Background & Recovery APIs ---
 
     pub fn get_active_transfers(&self) -> Vec<TransferSession> {
-        let lock = self.active_sessions.lock().unwrap();
+        let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         lock.values().cloned().collect()
     }
 
     pub fn get_transfer_details(&self, transfer_id: &str) -> Option<TransferSession> {
-        if let Some(active) = self.active_sessions.lock().unwrap().get(transfer_id).cloned() {
+        if let Some(active) = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner()).get(transfer_id).cloned() {
             return Some(active);
         }
         self.history.get_transfer_details(transfer_id).ok().flatten()
     }
 
     pub fn get_transfer_queue(&self) -> Vec<QueuedTransferInfo> {
-        let lock = self.active_sessions.lock().unwrap();
+        let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         self.scheduler.get_queue_snapshot(&lock)
     }
 
     pub fn optimize_transfer_queue(&self) -> Vec<QueuedTransferInfo> {
-        let lock = self.active_sessions.lock().unwrap();
+        let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         let optimized = self.scheduler.optimize_queue(&lock);
         drop(lock);
         self.emit_event("transfer_queue_update", self.get_transfer_queue_metrics());
@@ -1090,7 +1090,7 @@ impl TransferManager {
     }
 
     pub fn get_background_transfer_status(&self) -> BackgroundTransferStatus {
-        let lock = self.active_sessions.lock().unwrap();
+        let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         self.background.build_status(&lock)
     }
 
@@ -1134,13 +1134,13 @@ impl TransferManager {
         restored.status = TransferStatus::Paused;
         restored.speed_bytes_per_sec = 0;
         {
-            let mut lock = self.active_sessions.lock().unwrap();
+            let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
             lock.insert(restored.transfer_id.clone(), restored.clone());
         }
         {
-            let mut c_lock = self.cancellation_tokens.lock().unwrap();
+            let mut c_lock = self.cancellation_tokens.lock().unwrap_or_else(|e| e.into_inner());
             c_lock.insert(restored.transfer_id.clone(), Arc::new(AtomicBool::new(false)));
-            let mut p_lock = self.pause_tokens.lock().unwrap();
+            let mut p_lock = self.pause_tokens.lock().unwrap_or_else(|e| e.into_inner());
             p_lock.insert(restored.transfer_id.clone(), Arc::new(AtomicBool::new(true)));
         }
 

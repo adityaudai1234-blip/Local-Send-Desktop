@@ -126,3 +126,38 @@ export interface AppErrorDetails {
   retryable: boolean;
   timestamp: number;
 }
+
+export type LogLevel = 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE';
+
+export interface ApplicationLogEntry {
+  id: string;
+  timestamp: number;
+  level: LogLevel;
+  component: string;
+  message: string;
+  context?: string | null;
+}
+
+export interface DiagnosticsSummary {
+  appVersion: string;
+  protocolVersion: string;
+  os: string;
+  arch: string;
+  logLevel: LogLevel;
+  logFilePath?: string | null;
+  logFileBytes: number;
+  bufferedEntries: number;
+  activeConnections: number;
+  activeTransfers: number;
+  trustedDevicesCount: number;
+  strictIdentityPinning: boolean;
+  discoveryActive: boolean;
+  generatedAt: number;
+}
+
+export interface DiagnosticsExportBundle {
+  summary: DiagnosticsSummary;
+  recentLogs: ApplicationLogEntry[];
+  exportedAt: number;
+  sanitized: boolean;
+}

@@ -29,7 +29,7 @@ import { TransferDetailsModal } from '../components/transfers/TransferDetailsMod
 import { IncomingTransferModal } from '../components/transfers/IncomingTransferModal';
 import { ThroughputGraph } from '../components/transfers/ThroughputGraph';
 import { Button, Dropdown, EmptyState, PageHeader, ProgressBar, Tabs } from '../components/ui';
-import { tauriBridge } from '../services/tauriBridge';
+import { isTauriEnvironment, tauriBridge } from '../services/tauriBridge';
 import { TransferPriority } from '../types/transfer';
 
 type TransferStatusTab = 'all' | 'active' | 'queued' | 'completed' | 'failed';
@@ -220,14 +220,16 @@ export const Transfers: React.FC = () => {
         description="Adaptive chunking, anti-starvation queue scheduling, batch controls, real-time throughput metrics, and session recovery."
         actions={
           <>
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Radio className="w-3.5 h-3.5 text-cyan-500" />}
-              onClick={simulateIncomingProposal}
-            >
-              Simulate Incoming
-            </Button>
+            {!isTauriEnvironment() && (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Radio className="w-3.5 h-3.5 text-cyan-500" />}
+                onClick={simulateIncomingProposal}
+              >
+                Simulate Incoming
+              </Button>
+            )}
 
             {transferringCount > 0 && (
               <Button

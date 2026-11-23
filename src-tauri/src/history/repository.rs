@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection};
 use std::sync::Mutex;
 
-use super::database::init_database;
+use super::database::{init_database, open_resilient_connection};
 use super::filters::HistoryFilterOptions;
 use super::statistics::{calculate_statistics, TransferStatistics};
 use crate::transfers::metadata::{TransferDirection, TransferFileItem, TransferSession, TransferStatus};
@@ -13,7 +13,8 @@ pub struct HistoryRepository {
 
 impl HistoryRepository {
     pub fn new(db_path: &str) -> Result<Self, String> {
-        let conn = Connection::open(db_path).map_err(|e| format!("Failed to open database: {}", e))?;
+        let conn = open_resilient_connection(db_path)
+            .map_err(|e| format!("Failed to open database: {}", e))?;
         init_database(&conn).map_err(|e| format!("Failed to initialize database: {}", e))?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -28,9 +29,12 @@ impl HistoryRepository {
         })
     }
 
-    /// Records or updates a full TransferSession into the persistent SQLite database
+    /// Records or updates a full TransferSession atomically inside a SQLite transaction
     pub fn save_session(&self, session: &TransferSession) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed to begin transfer transaction: {}", e))?;
 
         let dir_str = match session.direction {
             TransferDirection::Incoming => "incoming",
@@ -55,8 +59,7 @@ impl HistoryRepository {
             .clone()
             .unwrap_or_else(|| session.files.first().map(|f| f.name.clone()).unwrap_or_else(|| "unnamed_transfer".to_string()));
 
-        // Upsert into transfers table
-        conn.execute(
+        tx.execute(
             "INSERT INTO transfers (
                 transfer_id, direction, sender_id, sender_name, recipient_id, recipient_name,
                 recipient_ip, total_bytes, bytes_transferred, speed_bps, status, priority,
@@ -93,42 +96,50 @@ impl HistoryRepository {
         )
         .map_err(|e| format!("Failed to insert transfer: {}", e))?;
 
-        // Replace files for this transfer
-        let _ = conn.execute("DELETE FROM transfer_files WHERE transfer_id = ?1", params![session.transfer_id]);
+        tx.execute(
+            "DELETE FROM transfer_files WHERE transfer_id = ?1",
+            params![session.transfer_id],
+        )
+        .map_err(|e| format!("Failed to clear prior transfer files: {}", e))?;
 
-        let mut file_stmt = conn
-            .prepare(
-                "INSERT INTO transfer_files (
-                    transfer_id, file_id, file_name, relative_path, file_size, mime_type,
-                    bytes_transferred, status, sha256_checksum, is_verified
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            )
-            .map_err(|e| e.to_string())?;
+        {
+            let mut file_stmt = tx
+                .prepare(
+                    "INSERT INTO transfer_files (
+                        transfer_id, file_id, file_name, relative_path, file_size, mime_type,
+                        bytes_transferred, status, sha256_checksum, is_verified
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                )
+                .map_err(|e| e.to_string())?;
 
-        for f in &session.files {
-            let f_status_str = match f.status {
-                TransferStatus::Completed => "completed",
-                TransferStatus::Failed => "failed",
-                TransferStatus::Cancelled => "cancelled",
-                TransferStatus::Paused => "paused",
-                _ => "transferring",
-            };
+            for f in &session.files {
+                let f_status_str = match f.status {
+                    TransferStatus::Completed => "completed",
+                    TransferStatus::Failed => "failed",
+                    TransferStatus::Cancelled => "cancelled",
+                    TransferStatus::Paused => "paused",
+                    _ => "transferring",
+                };
 
-            file_stmt
-                .execute(params![
-                    session.transfer_id,
-                    f.file_id,
-                    f.name,
-                    f.relative_path,
-                    f.size as i64,
-                    f.mime_type,
-                    f.bytes_transferred as i64,
-                    f_status_str,
-                    f.sha256_checksum,
-                    if f.is_verified { 1 } else { 0 }
-                ])
-                .map_err(|e| format!("Failed to insert transfer file {}: {}", f.name, e))?;
+                file_stmt
+                    .execute(params![
+                        session.transfer_id,
+                        f.file_id,
+                        f.name,
+                        f.relative_path,
+                        f.size as i64,
+                        f.mime_type,
+                        f.bytes_transferred as i64,
+                        f_status_str,
+                        f.sha256_checksum,
+                        if f.is_verified { 1 } else { 0 }
+                    ])
+                    .map_err(|e| format!("Failed to insert transfer file {}: {}", f.name, e))?;
+            }
         }
+
+        tx.commit()
+            .map_err(|e| format!("Failed to commit transfer transaction: {}", e))?;
 
         Ok(())
     }
@@ -190,8 +201,10 @@ impl HistoryRepository {
             _ => "ORDER BY started_at DESC",
         };
 
-        let limit = options.limit.unwrap_or(100);
-        let offset = options.offset.unwrap_or(0);
+        let limit = options.limit.unwrap_or(100).min(1000) as i64;
+        let offset = options.offset.unwrap_or(0) as i64;
+        query_params.push(Box::new(limit));
+        query_params.push(Box::new(offset));
 
         let sql = format!(
             "SELECT 
@@ -201,8 +214,8 @@ impl HistoryRepository {
              FROM transfers
              {}
              {}
-             LIMIT {} OFFSET {}",
-            where_clause, order_clause, limit, offset
+             LIMIT ? OFFSET ?",
+            where_clause, order_clause
         );
 
         let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
@@ -366,7 +379,97 @@ impl HistoryRepository {
 
     /// Calculates live real statistics
     pub fn get_statistics(&self, time_frame: &str) -> Result<TransferStatistics, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         calculate_statistics(&conn, time_frame)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_session(id: &str, status: TransferStatus, bytes: u64) -> TransferSession {
+        TransferSession {
+            transfer_id: id.to_string(),
+            direction: TransferDirection::Incoming,
+            sender_device_id: "peer-1".to_string(),
+            sender_device_name: "Peer One".to_string(),
+            sender_platform: "android".to_string(),
+            recipient_device_id: "local-1".to_string(),
+            recipient_device_name: "My Desktop".to_string(),
+            recipient_ip: "192.168.1.50".to_string(),
+            recipient_port: 53317,
+            files: vec![TransferFileItem {
+                file_id: format!("file-{}", id),
+                name: "report.pdf".to_string(),
+                size: bytes,
+                mime_type: "application/pdf".to_string(),
+                path: None,
+                relative_path: Some("docs/report.pdf".to_string()),
+                is_directory: false,
+                sha256_checksum: Some("abc".to_string()),
+                is_verified: true,
+                bytes_transferred: bytes,
+                status: status.clone(),
+            }],
+            total_bytes: bytes,
+            bytes_transferred: bytes,
+            speed_bytes_per_sec: 1_000_000,
+            estimated_seconds_remaining: None,
+            status,
+            priority: TransferPriority::Normal,
+            is_folder: false,
+            root_folder_name: Some("report.pdf".to_string()),
+            error_message: None,
+            started_at: chrono::Utc::now().timestamp_millis(),
+            completed_at: Some(chrono::Utc::now().timestamp_millis()),
+            destination_directory: Some("/tmp/downloads".to_string()),
+        }
+    }
+
+    #[test]
+    fn saves_queries_paginates_and_deletes_sessions_without_touching_files() {
+        let repo = HistoryRepository::new_in_memory().unwrap();
+        repo.save_session(&sample_session("tx-a", TransferStatus::Completed, 2048))
+            .unwrap();
+        repo.save_session(&sample_session("tx-b", TransferStatus::Failed, 4096))
+            .unwrap();
+
+        let all = repo.query_history(&HistoryFilterOptions::default()).unwrap();
+        assert_eq!(all.len(), 2);
+
+        let filtered = repo
+            .query_history(&HistoryFilterOptions {
+                status: Some("failed".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].transfer_id, "tx-b");
+
+        assert!(repo.delete_history_entry("tx-a").unwrap());
+        assert!(repo.get_transfer_details("tx-a").unwrap().is_none());
+        assert_eq!(repo.clear_history().unwrap(), 1);
+    }
+
+    #[test]
+    fn recovers_from_corrupted_sqlite_file() {
+        let dir = std::env::temp_dir().join(format!("beamdrop_sql_rec_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("history.sqlite");
+        std::fs::write(&db_path, b"NOT A VALID SQLITE FILE HEADER CORRUPTED").unwrap();
+
+        let repo = HistoryRepository::new(&db_path.to_string_lossy()).unwrap();
+        repo.save_session(&sample_session("tx-rec", TransferStatus::Completed, 100))
+            .unwrap();
+        assert_eq!(repo.query_history(&HistoryFilterOptions::default()).unwrap().len(), 1);
+
+        let has_backup = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains(".corrupt."));
+        assert!(has_backup);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
