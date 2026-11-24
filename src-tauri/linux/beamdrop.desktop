@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=BeamDrop
+GenericName=Local File Sharing
+Comment=Cross-platform peer-to-peer local device discovery and encrypted file sharing
+Exec=beamdrop %U
+Icon=beamdrop
+Terminal=false
+Type=Application
+Categories=Network;FileTransfer;Utility;
+Keywords=file;share;lan;localsend;transfer;p2p;
+StartupWMClass=BeamDrop
+X-GNOME-UsesNotifications=true

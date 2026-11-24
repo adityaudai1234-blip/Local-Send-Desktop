@@ -43,6 +43,7 @@ import type {
   TransferSpeedDetails,
 } from '../types/performance';
 import type {
+  AboutMetadata,
   AccessibilitySettings,
   ApplicationLogEntry,
   ApplicationPreferences,
@@ -54,7 +55,19 @@ import type {
   OnboardingStatus,
   SystemIntegrationStatus,
   TrayStatus,
+  UpdateCheckResult,
+  UpdatePreferences,
 } from '../types/desktop';
+import {
+  APP_IDENTIFIER,
+  APP_LICENSE,
+  APP_NAME,
+  APP_REPOSITORY,
+  APP_VERSION,
+  APP_WEBSITE,
+  BUILD_NUMBER,
+  PROTOCOL_VERSION,
+} from '../data/releaseInfo';
 
 // Detect if running inside Tauri 2 native desktop webview
 export const isTauriEnvironment = (): boolean => {
@@ -72,6 +85,18 @@ const LOCAL_STORAGE_APP_PREFS_KEY = 'beamdrop_app_preferences_v1';
 const LOCAL_STORAGE_NOTIF_SETTINGS_KEY = 'beamdrop_notification_settings_v1';
 const LOCAL_STORAGE_ONBOARDING_KEY = 'beamdrop_onboarding_status_v1';
 const LOCAL_STORAGE_ACCESSIBILITY_KEY = 'beamdrop_accessibility_settings_v1';
+const LOCAL_STORAGE_UPDATE_PREFS_KEY = 'beamdrop_update_preferences_v1';
+
+const DEFAULT_UPDATE_PREFERENCES: UpdatePreferences = {
+  autoCheck: true,
+  notifyWhenAvailable: true,
+  autoDownload: false,
+  channel: 'stable',
+  customEndpoint: '',
+  lastCheckedAt: null,
+  dismissedVersion: null,
+  lastSeenReleaseNotesVersion: null,
+};
 
 const DEFAULT_APP_PREFERENCES: ApplicationPreferences = {
   theme: 'dark',
@@ -889,6 +914,9 @@ export const tauriBridge = {
   },
 
   simulateIncomingPairing(name = "Aditya's Pixel 8", platform: LocalDeviceInfo['platform'] = 'android'): PairingRequest {
+    if (isTauriEnvironment()) {
+      throw new Error('Simulation mode is disabled in native production builds');
+    }
     const request: PairingRequest = {
       requestId: 'sim-req-' + Math.random().toString(36).substring(2, 9),
       sessionId: activeWebSession ? activeWebSession.sessionId : 'sess-preview',
@@ -2151,6 +2179,9 @@ export const tauriBridge = {
   },
 
   simulateIncomingTransferRequest(fromDevice?: Partial<DiscoveredDevice>): IncomingTransferProposal {
+    if (isTauriEnvironment()) {
+      throw new Error('Simulation mode is disabled in native production builds');
+    }
     const proposal: IncomingTransferProposal = {
       transferId: 'tx-inc-' + Math.random().toString(36).substring(2, 9),
       senderDeviceId: fromDevice?.id || 'peer-pix8-9a3b',
@@ -3181,6 +3212,115 @@ export const tauriBridge = {
       exportedAt: now,
       sanitized: true,
     };
+  },
+
+  // Phase 10 About, Release Channels & Signed Updater APIs
+  async getAboutMetadata(): Promise<AboutMetadata> {
+    if (isTauriEnvironment()) {
+      return await invoke<AboutMetadata>('get_about_metadata');
+    }
+    const updatePrefs = readJsonStorage(LOCAL_STORAGE_UPDATE_PREFS_KEY, DEFAULT_UPDATE_PREFERENCES);
+    return {
+      appName: APP_NAME,
+      identifier: APP_IDENTIFIER,
+      version: APP_VERSION,
+      buildNumber: BUILD_NUMBER,
+      os: typeof navigator !== 'undefined' ? navigator.platform || 'Web' : 'Web',
+      arch: 'js/wasm',
+      protocolVersion: PROTOCOL_VERSION,
+      rustEdition: '2021',
+      tauriVersion: '2.0.0',
+      license: APP_LICENSE,
+      website: APP_WEBSITE,
+      repository: APP_REPOSITORY,
+      channel: updatePrefs.channel,
+      updateEndpointConfigured: Boolean(updatePrefs.customEndpoint?.trim()),
+    };
+  },
+
+  async getUpdateSettings(): Promise<UpdatePreferences> {
+    if (isTauriEnvironment()) {
+      return await invoke<UpdatePreferences>('get_update_settings');
+    }
+    return readJsonStorage(LOCAL_STORAGE_UPDATE_PREFS_KEY, DEFAULT_UPDATE_PREFERENCES);
+  },
+
+  async updateUpdateSettings(settings: UpdatePreferences): Promise<UpdatePreferences> {
+    if (isTauriEnvironment()) {
+      return await invoke<UpdatePreferences>('update_update_settings', { settings });
+    }
+    const endpoint = settings.customEndpoint.trim();
+    if (endpoint) {
+      if (!endpoint.startsWith('https://')) {
+        throw new Error('Update endpoint must use HTTPS');
+      }
+      if (/^https:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(endpoint)) {
+        throw new Error('Loopback update endpoints are disallowed in production');
+      }
+    }
+    const next: UpdatePreferences = { ...settings, customEndpoint: endpoint };
+    writeJsonStorage(LOCAL_STORAGE_UPDATE_PREFS_KEY, next);
+    return next;
+  },
+
+  async checkForUpdates(): Promise<UpdateCheckResult> {
+    if (isTauriEnvironment()) {
+      return await invoke<UpdateCheckResult>('check_for_updates');
+    }
+    const now = Date.now();
+    const prefs = readJsonStorage(LOCAL_STORAGE_UPDATE_PREFS_KEY, DEFAULT_UPDATE_PREFERENCES);
+    writeJsonStorage(LOCAL_STORAGE_UPDATE_PREFS_KEY, { ...prefs, lastCheckedAt: now });
+    const endpoint = prefs.customEndpoint.trim();
+    if (!endpoint) {
+      return {
+        status: 'endpoint_not_configured',
+        currentVersion: APP_VERSION,
+        availableVersion: null,
+        channel: prefs.channel,
+        releaseNotes: null,
+        pubDate: null,
+        downloadUrl: null,
+        signaturePresent: false,
+        signatureVerified: false,
+        canInstall: false,
+        downgradeBlocked: false,
+        endpointConfigured: false,
+        checkedAt: now,
+        message:
+          'No remote update server endpoint is configured. Set a signed HTTPS endpoint in Update Settings or download signed installers from Releases.',
+      };
+    }
+    return {
+      status: 'endpoint_not_configured',
+      currentVersion: APP_VERSION,
+      availableVersion: null,
+      channel: prefs.channel,
+      releaseNotes: null,
+      pubDate: null,
+      downloadUrl: endpoint,
+      signaturePresent: false,
+      signatureVerified: false,
+      canInstall: false,
+      downgradeBlocked: false,
+      endpointConfigured: true,
+      checkedAt: now,
+      message:
+        'Live signature verification requires a hosted release manifest feed reachable from the native desktop runtime.',
+    };
+  },
+
+  async dismissReleaseNotes(version: string): Promise<UpdatePreferences> {
+    if (isTauriEnvironment()) {
+      return await invoke<UpdatePreferences>('dismiss_release_notes', { version });
+    }
+    const prefs = readJsonStorage(LOCAL_STORAGE_UPDATE_PREFS_KEY, DEFAULT_UPDATE_PREFERENCES);
+    const next: UpdatePreferences = {
+      ...prefs,
+      dismissedVersion: version,
+      lastSeenReleaseNotesVersion: version,
+    };
+    writeJsonStorage(LOCAL_STORAGE_UPDATE_PREFS_KEY, next);
+    return next;
   },
 
   // Event Subscription helper

@@ -52,6 +52,26 @@ pub fn open_resilient_connection(db_path: &str) -> SqlResult<Connection> {
     Ok(fresh)
 }
 
+/// Creates a backup copy of a file-backed SQLite database prior to running
+/// forward schema migrations so user history/devices can always be recovered.
+pub fn create_migration_backup(db_path: &str, target_version: u32) -> Option<String> {
+    let p = std::path::Path::new(db_path);
+    if !p.exists() {
+        return None;
+    }
+    let backup = format!(
+        "{}.pre_v{}.{}.bak",
+        db_path,
+        target_version,
+        chrono::Utc::now().timestamp()
+    );
+    if std::fs::copy(p, &backup).is_ok() {
+        Some(backup)
+    } else {
+        None
+    }
+}
+
 pub fn init_database(conn: &Connection) -> SqlResult<()> {
     let _ = configure_pragmas(conn);
     conn.execute_batch(

@@ -88,4 +88,29 @@ describe('Page & Flow Integration Tests', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
     expect(screen.getByText(/Name Your Device & Download Location/i)).toBeInTheDocument();
   });
+
+  it('renders Settings About & Updates tab with synchronized version, channels, release notes, and licenses', async () => {
+    render(<Settings />);
+    const aboutTab = screen.getByRole('tab', { name: /About/i });
+    fireEvent.click(aboutTab);
+
+    await waitFor(() => {
+      expect(screen.getByText(/About BeamDrop/i)).toBeInTheDocument();
+      expect(screen.getByText(/com\.beamdrop\.app/i)).toBeInTheDocument();
+    });
+
+    const channelSelect = screen.getByLabelText(/Release Channel/i) as HTMLSelectElement;
+    fireEvent.change(channelSelect, { target: { value: 'beta' } });
+    await waitFor(() => {
+      expect(channelSelect.value).toBe('beta');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Release Notes/i }));
+    expect(screen.getByText(/BeamDrop 1\.0\.0 Release Notes/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Dismiss/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /View License/i }));
+    expect(screen.getByText(/BeamDrop MIT License/i)).toBeInTheDocument();
+  });
 });
+

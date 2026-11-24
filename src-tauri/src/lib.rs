@@ -25,6 +25,7 @@ pub mod transfer_optimizer;
 pub mod transfer_scheduler;
 pub mod transfers;
 pub mod trusted_devices;
+pub mod updater;
 
 use commands::*;
 use services::AppState;
@@ -241,6 +242,12 @@ pub fn run() {
             set_log_level,
             clear_application_logs,
             export_diagnostics_bundle,
+            // Phase 10 Release Metadata, About & Signed Auto-Updater Commands
+            get_about_metadata,
+            get_update_settings,
+            update_update_settings,
+            check_for_updates,
+            dismiss_release_notes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeamDrop tauri application");

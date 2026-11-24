@@ -23,6 +23,10 @@ import {
   Download,
   Trash2,
   RefreshCw,
+  BookOpen,
+  ExternalLink,
+  Scale,
+  ShieldCheck,
 } from 'lucide-react';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useDeviceStore } from '../stores/deviceStore';
@@ -32,13 +36,30 @@ import { usePerformanceStore } from '../stores/performanceStore';
 import { useAppStore } from '../stores/appStore';
 import { isTauriEnvironment, tauriBridge } from '../services/tauriBridge';
 import { Button, PageHeader, SettingsSection, Tabs } from '../components/ui';
+import { Modal } from '../components/common/Modal';
+import { ReleaseNotesModal } from '../components/common/ReleaseNotesModal';
+import {
+  APP_IDENTIFIER,
+  APP_LICENSE,
+  APP_NAME,
+  APP_VERSION,
+  APP_WEBSITE,
+  BUILD_NUMBER,
+  MIT_LICENSE_TEXT,
+  OPEN_SOURCE_DEPENDENCIES,
+  PROTOCOL_VERSION,
+} from '../data/releaseInfo';
 import type { SecurityPrivacySettings } from '../types/security';
 import type { TransferPriority } from '../types/transfer';
 import type {
+  AboutMetadata,
   ApplicationLogEntry,
   DiagnosticsExportBundle,
   LogLevel,
+  ReleaseChannel,
   ThemeMode,
+  UpdateCheckResult,
+  UpdatePreferences,
 } from '../types/desktop';
 
 type SettingsCategory =
@@ -105,6 +126,25 @@ export const Settings: React.FC = () => {
   const [diagBusy, setDiagBusy] = useState(false);
   const [diagNotice, setDiagNotice] = useState<string | null>(null);
 
+  const [aboutMeta, setAboutMeta] = useState<AboutMetadata | null>(null);
+  const [updatePrefs, setUpdatePrefs] = useState<UpdatePreferences>({
+    autoCheck: true,
+    notifyWhenAvailable: true,
+    autoDownload: false,
+    channel: 'stable',
+    customEndpoint: '',
+    lastCheckedAt: null,
+    dismissedVersion: null,
+    lastSeenReleaseNotesVersion: null,
+  });
+  const [updateEndpointInput, setUpdateEndpointInput] = useState('');
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [aboutCopiedNotice, setAboutCopiedNotice] = useState<string | null>(null);
+  const [isReleaseNotesOpen, setIsReleaseNotesOpen] = useState(false);
+  const [licenseModalMode, setLicenseModalMode] = useState<'none' | 'mit' | 'oss'>('none');
+
   const isNative = isTauriEnvironment();
 
   const loadDiagnostics = async (levelOverride?: LogLevel | 'ALL') => {
@@ -123,14 +163,40 @@ export const Settings: React.FC = () => {
     }
   };
 
+  const loadAboutAndUpdater = async () => {
+    try {
+      const [meta, prefs] = await Promise.all([
+        tauriBridge.getAboutMetadata(),
+        tauriBridge.getUpdateSettings(),
+      ]);
+      setAboutMeta(meta);
+      setUpdatePrefs(prefs);
+      setUpdateEndpointInput(prefs.customEndpoint || '');
+    } catch {
+      // ignore fallback errors cleanly
+    }
+  };
+
   useEffect(() => {
     refreshSecurity();
     refreshPerformance();
+    loadAboutAndUpdater();
+
+    const onOpenCategory = (evt: Event) => {
+      const cat = (evt as CustomEvent<string>).detail;
+      if (cat === 'about' || cat === 'diagnostics' || cat === 'general') {
+        setActiveCategory(cat);
+      }
+    };
+    window.addEventListener('beamdrop:open-settings-category', onOpenCategory);
+    return () => window.removeEventListener('beamdrop:open-settings-category', onOpenCategory);
   }, [refreshSecurity, refreshPerformance]);
 
   useEffect(() => {
     if (activeCategory === 'diagnostics') {
       loadDiagnostics();
+    } else if (activeCategory === 'about') {
+      loadAboutAndUpdater();
     }
   }, [activeCategory]);
 
@@ -1163,69 +1229,329 @@ export const Settings: React.FC = () => {
         </div>
       )}
 
-      {/* 8. About */}
+      {/* 8. About & Updates */}
       {activeCategory === 'about' && (
-        <SettingsSection
-          title="About BeamDrop"
-          description="Cross-platform peer-to-peer file & folder sharing runtime information."
-          icon={<Layers className="w-4 h-4 text-cyan-500" />}
-        >
-          <dl className="divide-y divide-neutral-100 dark:divide-neutral-800 text-xs">
-            <div className="py-2.5 flex justify-between gap-4">
-              <dt className="text-neutral-500">Application Version</dt>
-              <dd className="font-mono text-neutral-900 dark:text-white">
-                {appStatus?.version || '1.0.0'}
-              </dd>
+        <div className="space-y-6">
+          <SettingsSection
+            title="About BeamDrop"
+            description="Application identity, runtime versions, open-source licensing, and diagnostics."
+            icon={<Layers className="w-4 h-4 text-cyan-500" />}
+          >
+            <div className="flex items-center gap-4 pb-4 border-b border-neutral-100 dark:border-neutral-800">
+              <div className="w-12 h-12 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-900 flex items-center justify-center shrink-0 overflow-hidden">
+                <img
+                  src="/beamdrop-icon.svg"
+                  alt="BeamDrop application icon"
+                  className="w-10 h-10 object-contain"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                  {aboutMeta?.appName || APP_NAME}
+                </h3>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500 font-mono tabular-nums mt-0.5">
+                  <span>v{aboutMeta?.version || appStatus?.version || APP_VERSION}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Build #{aboutMeta?.buildNumber || BUILD_NUMBER}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{aboutMeta?.identifier || APP_IDENTIFIER}</span>
+                </div>
+              </div>
             </div>
-            <div className="py-2.5 flex justify-between gap-4">
-              <dt className="text-neutral-500">Wire Protocol</dt>
-              <dd className="font-mono text-neutral-900 dark:text-white">
-                {appStatus?.protocolVersion || 'beamdrop/1.0'}
-              </dd>
-            </div>
-            <div className="py-2.5 flex justify-between gap-4">
-              <dt className="text-neutral-500">Execution Runtime</dt>
-              <dd className="font-mono text-neutral-900 dark:text-white">
-                {isNative ? 'Tauri 2.0 / Rust Native' : 'Web Preview / Vite'}
-              </dd>
-            </div>
-            <div className="py-2.5 flex justify-between gap-4">
-              <dt className="text-neutral-500">System Tray Integration</dt>
-              <dd className="text-neutral-900 dark:text-white">
-                {systemIntegration?.systemTraySupported
-                  ? 'Supported (Active while running)'
-                  : 'Simulated in Browser Preview'}
-              </dd>
-            </div>
-            <div className="py-2.5 flex justify-between gap-4">
-              <dt className="text-neutral-500">Native Notifications &amp; Reveal in Folder</dt>
-              <dd className="text-neutral-900 dark:text-white">
-                {systemIntegration?.nativeNotificationsSupported
-                  ? 'Native OS Bridge Active'
-                  : 'Browser Web Notification Fallback'}
-              </dd>
-            </div>
-          </dl>
 
-          <div className="pt-3 flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Keyboard className="w-3.5 h-3.5" />}
-              onClick={() => setShortcutsHelpOpen(true)}
-            >
-              View Keyboard Shortcuts
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Sparkles className="w-3.5 h-3.5 text-cyan-500" />}
-              onClick={replayOnboarding}
-            >
-              Open Setup Guide
-            </Button>
-          </div>
-        </SettingsSection>
+            <dl className="divide-y divide-neutral-100 dark:divide-neutral-800 text-xs">
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-neutral-500">Version &amp; Release Channel</dt>
+                <dd className="font-mono tabular-nums text-neutral-900 dark:text-white">
+                  {aboutMeta?.version || APP_VERSION} ({updatePrefs.channel})
+                </dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-neutral-500">Operating System &amp; Architecture</dt>
+                <dd className="font-mono text-neutral-900 dark:text-white">
+                  {aboutMeta?.os || appStatus?.platform || 'desktop'} / {aboutMeta?.arch || appStatus?.arch || 'x86_64'}
+                </dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-neutral-500">Wire Protocol Version</dt>
+                <dd className="font-mono text-neutral-900 dark:text-white">
+                  {aboutMeta?.protocolVersion || appStatus?.protocolVersion || PROTOCOL_VERSION}
+                </dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-neutral-500">Desktop Runtime &amp; Rust Edition</dt>
+                <dd className="font-mono text-neutral-900 dark:text-white">
+                  {isNative
+                    ? `Tauri ${aboutMeta?.tauriVersion || '2.0.0'} / Rust ${aboutMeta?.rustEdition || '2021'}`
+                    : `Web Preview (Tauri ${aboutMeta?.tauriVersion || '2.0.0'} target)`}
+                </dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-neutral-500">System Tray &amp; Native Notifications</dt>
+                <dd className="text-neutral-900 dark:text-white">
+                  {systemIntegration?.systemTraySupported
+                    ? 'Native OS Integration Active'
+                    : 'Browser Fallback Preview'}
+                </dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-neutral-500">Software License</dt>
+                <dd className="font-mono text-neutral-900 dark:text-white">
+                  {aboutMeta?.license || APP_LICENSE}
+                </dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-neutral-500">Update Status</dt>
+                <dd className="text-neutral-900 dark:text-white">
+                  {updateResult
+                    ? updateResult.status === 'update_available'
+                      ? `Update ${updateResult.availableVersion} available`
+                      : updateResult.status === 'up_to_date'
+                        ? 'Up to date'
+                        : updateResult.endpointConfigured
+                          ? 'Configured endpoint reachable check pending'
+                          : 'No remote update feed configured'
+                    : updatePrefs.customEndpoint
+                      ? 'HTTPS endpoint configured'
+                      : 'No remote update feed configured'}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="pt-3 flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${checkingUpdates ? 'animate-spin' : ''}`} />}
+                disabled={checkingUpdates}
+                onClick={async () => {
+                  setCheckingUpdates(true);
+                  setUpdateError(null);
+                  try {
+                    const res = await tauriBridge.checkForUpdates();
+                    setUpdateResult(res);
+                  } catch (err) {
+                    setUpdateError(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setCheckingUpdates(false);
+                  }
+                }}
+              >
+                {checkingUpdates ? 'Checking...' : 'Check for Updates'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<BookOpen className="w-3.5 h-3.5" />}
+                onClick={() => setIsReleaseNotesOpen(true)}
+              >
+                Release Notes
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Copy className="w-3.5 h-3.5" />}
+                onClick={async () => {
+                  const bundle = await tauriBridge.exportDiagnosticsBundle();
+                  if (navigator.clipboard) {
+                    await navigator.clipboard.writeText(JSON.stringify(bundle.summary, null, 2));
+                    setAboutCopiedNotice('Sanitized diagnostic summary copied.');
+                    setTimeout(() => setAboutCopiedNotice(null), 2500);
+                  }
+                }}
+              >
+                Copy Diagnostic Info
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Scale className="w-3.5 h-3.5" />}
+                onClick={() => setLicenseModalMode('mit')}
+              >
+                View License
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setLicenseModalMode('oss')}
+              >
+                Third-Party Licenses
+              </Button>
+              <a
+                href={aboutMeta?.website || APP_WEBSITE}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
+              >
+                <span>Project Website</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Keyboard className="w-3.5 h-3.5" />}
+                onClick={() => setShortcutsHelpOpen(true)}
+              >
+                Shortcuts
+              </Button>
+            </div>
+
+            {aboutCopiedNotice && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium pt-2">
+                {aboutCopiedNotice}
+              </p>
+            )}
+          </SettingsSection>
+
+          <SettingsSection
+            title="Software Updates & Release Channels"
+            description="Signed update verification requires HTTPS release endpoints and valid cryptographic signatures."
+            icon={<ShieldCheck className="w-4 h-4 text-emerald-500" />}
+          >
+            <div className="space-y-4 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-100 dark:border-neutral-800">
+                <div>
+                  <span className="font-medium text-neutral-900 dark:text-white block">
+                    Release Channel
+                  </span>
+                  <span className="text-neutral-500">
+                    Stable is recommended for everyday transfers; Development builds may be unstable.
+                  </span>
+                </div>
+                <select
+                  aria-label="Release Channel"
+                  value={updatePrefs.channel}
+                  onChange={async (e) => {
+                    setUpdateError(null);
+                    const next = await tauriBridge.updateUpdateSettings({
+                      ...updatePrefs,
+                      channel: e.target.value as ReleaseChannel,
+                    });
+                    setUpdatePrefs(next);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white"
+                >
+                  <option value="stable">Stable (Default)</option>
+                  <option value="beta">Beta (Early Testing)</option>
+                  <option value="development">Development (Unstable)</option>
+                </select>
+              </div>
+
+              {updatePrefs.channel === 'development' && (
+                <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Development channel selected. Unreleased builds are intended for testing only and remain disabled unless explicitly enabled here.
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-1.5 pb-3 border-b border-neutral-100 dark:border-neutral-800">
+                <label
+                  htmlFor="updater-endpoint-input"
+                  className="font-medium text-neutral-900 dark:text-white block"
+                >
+                  Update Metadata Endpoint (HTTPS)
+                </label>
+                <div className="flex gap-2 max-w-xl">
+                  <input
+                    id="updater-endpoint-input"
+                    type="url"
+                    value={updateEndpointInput}
+                    onChange={(e) => setUpdateEndpointInput(e.target.value)}
+                    placeholder="https://releases.beamdrop.app/latest.json (unconfigured by default)"
+                    className="flex-1 px-3 py-1.5 font-mono text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white"
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      setUpdateError(null);
+                      try {
+                        const next = await tauriBridge.updateUpdateSettings({
+                          ...updatePrefs,
+                          customEndpoint: updateEndpointInput,
+                        });
+                        setUpdatePrefs(next);
+                        setAboutCopiedNotice('Update endpoint preferences saved.');
+                        setTimeout(() => setAboutCopiedNotice(null), 2500);
+                      } catch (err) {
+                        setUpdateError(err instanceof Error ? err.message : String(err));
+                      }
+                    }}
+                  >
+                    Save Endpoint
+                  </Button>
+                </div>
+                <p className="text-[11px] text-neutral-500">
+                  Leave blank if you prefer manual installer verification. Plain HTTP endpoints and unsigned payloads are always rejected.
+                </p>
+              </div>
+
+              {[
+                {
+                  key: 'autoCheck' as const,
+                  title: 'Automatically Check for Updates',
+                  desc: 'Periodically query the configured HTTPS release feed when connected.',
+                },
+                {
+                  key: 'notifyWhenAvailable' as const,
+                  title: 'Notify When a Signed Update Is Available',
+                  desc: 'Show a release notification with changelog summary before downloading.',
+                },
+                {
+                  key: 'autoDownload' as const,
+                  title: 'Download Verified Updates in Background',
+                  desc: 'Pre-stage cryptographically signed packages while awaiting user install confirmation.',
+                },
+              ].map((toggle) => (
+                <label
+                  key={toggle.key}
+                  className="flex items-center justify-between py-2 border-b border-neutral-100 dark:border-neutral-800 last:border-b-0 cursor-pointer"
+                >
+                  <div>
+                    <span className="font-medium text-neutral-900 dark:text-white block">
+                      {toggle.title}
+                    </span>
+                    <span className="text-neutral-500">{toggle.desc}</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={updatePrefs[toggle.key]}
+                    onChange={async (e) => {
+                      const next = await tauriBridge.updateUpdateSettings({
+                        ...updatePrefs,
+                        [toggle.key]: e.target.checked,
+                      });
+                      setUpdatePrefs(next);
+                    }}
+                    className="w-4 h-4 rounded text-neutral-900"
+                  />
+                </label>
+              ))}
+
+              {updateError && (
+                <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                  {updateError}
+                </div>
+              )}
+
+              {updateResult && (
+                <div className="p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-neutral-900 dark:text-white">
+                      Latest Update Check Result
+                    </span>
+                    <span className="font-mono text-[11px] text-neutral-500">
+                      {new Date(updateResult.checkedAt).toLocaleTimeString()}
+                    </span>
+                  </div>
+                  <p className="text-neutral-600 dark:text-neutral-300">{updateResult.message}</p>
+                </div>
+              )}
+            </div>
+          </SettingsSection>
+        </div>
       )}
 
       {/* 9. Diagnostics & Logs */}
@@ -1428,6 +1754,47 @@ export const Settings: React.FC = () => {
           </SettingsSection>
         </div>
       )}
+
+      <ReleaseNotesModal
+        isOpen={isReleaseNotesOpen}
+        onClose={() => setIsReleaseNotesOpen(false)}
+        onDismissVersion={async (ver) => {
+          const next = await tauriBridge.dismissReleaseNotes(ver);
+          setUpdatePrefs(next);
+        }}
+      />
+
+      <Modal
+        isOpen={licenseModalMode !== 'none'}
+        onClose={() => setLicenseModalMode('none')}
+        size="lg"
+        title={licenseModalMode === 'mit' ? 'BeamDrop MIT License' : 'Third-Party Open-Source Licenses'}
+        description={
+          licenseModalMode === 'mit'
+            ? 'Permissive open-source software license'
+            : 'Core Rust, Tauri, cryptography, and React dependencies bundled in BeamDrop'
+        }
+      >
+        {licenseModalMode === 'mit' ? (
+          <pre className="p-4 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 text-xs font-mono whitespace-pre-wrap text-neutral-700 dark:text-neutral-300 max-h-80 overflow-y-auto">
+            {MIT_LICENSE_TEXT}
+          </pre>
+        ) : (
+          <div className="max-h-80 overflow-y-auto divide-y divide-neutral-100 dark:divide-neutral-800 text-xs">
+            {OPEN_SOURCE_DEPENDENCIES.map((dep) => (
+              <div key={dep.name} className="py-2 flex items-center justify-between gap-4">
+                <div>
+                  <span className="font-medium text-neutral-900 dark:text-white">{dep.name}</span>
+                  <span className="text-neutral-500 ml-2">{dep.layer}</span>
+                </div>
+                <div className="font-mono tabular-nums text-neutral-600 dark:text-neutral-300">
+                  {dep.version} · {dep.license}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

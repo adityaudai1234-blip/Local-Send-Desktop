@@ -1,0 +1,14 @@
+{
+  "productName": "BeamDrop",
+  "packageName": "beamdrop",
+  "identifier": "com.beamdrop.app",
+  "version": "1.0.0",
+  "buildNumber": 100,
+  "protocolVersion": "1.0",
+  "releaseDate": "2026-11-23",
+  "channel": "stable",
+  "license": "MIT",
+  "website": "https://beamdrop.app",
+  "repository": "https://github.com/beamdrop-app/beamdrop",
+  "updaterEndpointTemplate": ""
+}

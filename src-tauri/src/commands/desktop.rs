@@ -9,6 +9,7 @@ use crate::preferences::{
 };
 use crate::services::AppState;
 use crate::system_tray;
+use crate::updater::{AboutMetadata, UpdateCheckResult, UpdatePreferences};
 
 #[tauri::command]
 pub async fn get_application_preferences(
@@ -118,7 +119,7 @@ pub async fn get_application_status(
     let discovery_active = state
         .discovery_manager
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .current_state(&local)
         .is_active;
 
@@ -303,4 +304,45 @@ pub async fn export_diagnostics_bundle(
         exported_at: now,
         sanitized: true,
     })
+}
+
+#[tauri::command]
+pub async fn get_about_metadata(
+    state: State<'_, AppState>,
+) -> Result<AboutMetadata, String> {
+    let local = state.get_local_device();
+    Ok(state
+        .updater_manager
+        .build_about_metadata(&local.version, &local.protocol_version))
+}
+
+#[tauri::command]
+pub async fn get_update_settings(
+    state: State<'_, AppState>,
+) -> Result<UpdatePreferences, String> {
+    Ok(state.updater_manager.get_preferences())
+}
+
+#[tauri::command]
+pub async fn update_update_settings(
+    settings: UpdatePreferences,
+    state: State<'_, AppState>,
+) -> Result<UpdatePreferences, String> {
+    state.updater_manager.update_preferences(settings)
+}
+
+#[tauri::command]
+pub async fn check_for_updates(
+    state: State<'_, AppState>,
+) -> Result<UpdateCheckResult, String> {
+    let local = state.get_local_device();
+    Ok(state.updater_manager.check_for_updates(&local.version))
+}
+
+#[tauri::command]
+pub async fn dismiss_release_notes(
+    version: String,
+    state: State<'_, AppState>,
+) -> Result<UpdatePreferences, String> {
+    state.updater_manager.dismiss_release_notes(&version)
 }

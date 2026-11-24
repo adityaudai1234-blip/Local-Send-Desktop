@@ -256,7 +256,7 @@ pub async fn update_security_settings(
 
     // Sync runtime discovery & notification managers with updated privacy settings
     {
-        let mut dev = state.local_device.lock().unwrap();
+        let mut dev = state.local_device.lock().unwrap_or_else(|e| e.into_inner());
         dev.is_discoverable = updated.discovery_enabled;
     }
     state

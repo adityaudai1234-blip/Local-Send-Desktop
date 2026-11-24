@@ -103,4 +103,35 @@ describe('Zustand Application & Feature Stores', () => {
     expect(bundle.sanitized).toBe(true);
     expect(bundle.summary.logLevel).toBe('DEBUG');
   });
+
+  it('validates HTTPS update endpoints, persists release channels, and exposes synchronized About metadata', async () => {
+    const about = await tauriBridge.getAboutMetadata();
+    expect(about.appName).toBe('BeamDrop');
+    expect(about.identifier).toBe('com.beamdrop.app');
+    expect(about.version).toBe('1.0.0');
+
+    await expect(
+      tauriBridge.updateUpdateSettings({
+        autoCheck: true,
+        notifyWhenAvailable: true,
+        autoDownload: false,
+        channel: 'stable',
+        customEndpoint: 'http://insecure.example.com/latest.json',
+      })
+    ).rejects.toThrow(/HTTPS/i);
+
+    const saved = await tauriBridge.updateUpdateSettings({
+      autoCheck: true,
+      notifyWhenAvailable: true,
+      autoDownload: false,
+      channel: 'beta',
+      customEndpoint: 'https://releases.beamdrop.app/latest.json',
+    });
+    expect(saved.channel).toBe('beta');
+    expect(saved.customEndpoint).toBe('https://releases.beamdrop.app/latest.json');
+
+    const dismissed = await tauriBridge.dismissReleaseNotes('1.0.0');
+    expect(dismissed.dismissedVersion).toBe('1.0.0');
+  });
 });
+

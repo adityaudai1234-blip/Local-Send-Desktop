@@ -146,6 +146,9 @@ export default function App() {
         } else if (action === 'preferences' || action === 'show_about') {
           setSelectedDeviceDetailsId(null);
           setCurrentTab('settings');
+          if (action === 'show_about' && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('beamdrop:open-settings-category', { detail: 'about' }));
+          }
         }
       })
       .then((fn) => {

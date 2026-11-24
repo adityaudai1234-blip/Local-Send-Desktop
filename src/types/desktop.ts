@@ -161,3 +161,51 @@ export interface DiagnosticsExportBundle {
   exportedAt: number;
   sanitized: boolean;
 }
+
+export type ReleaseChannel = 'stable' | 'beta' | 'development';
+
+export interface UpdatePreferences {
+  autoCheck: boolean;
+  notifyWhenAvailable: boolean;
+  autoDownload: boolean;
+  channel: ReleaseChannel;
+  customEndpoint: string;
+  lastCheckedAt?: number | null;
+  dismissedVersion?: string | null;
+  lastSeenReleaseNotesVersion?: string | null;
+}
+
+export interface UpdateCheckResult {
+  status: 'up_to_date' | 'update_available' | 'endpoint_not_configured' | 'downgrade_blocked' | 'error';
+  currentVersion: string;
+  availableVersion?: string | null;
+  channel: ReleaseChannel;
+  releaseNotes?: string | null;
+  pubDate?: string | null;
+  downloadUrl?: string | null;
+  signaturePresent: boolean;
+  signatureVerified: boolean;
+  canInstall: boolean;
+  downgradeBlocked: boolean;
+  endpointConfigured: boolean;
+  checkedAt: number;
+  message: string;
+}
+
+export interface AboutMetadata {
+  appName: string;
+  identifier: string;
+  version: string;
+  buildNumber: number;
+  os: string;
+  arch: string;
+  protocolVersion: string;
+  rustEdition: string;
+  tauriVersion: string;
+  license: string;
+  website: string;
+  repository: string;
+  channel: ReleaseChannel;
+  updateEndpointConfigured: boolean;
+}
+

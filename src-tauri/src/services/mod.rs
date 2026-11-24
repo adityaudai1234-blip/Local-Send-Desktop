@@ -15,6 +15,7 @@ use crate::privacy::PrivacyManager;
 use crate::security::{IdentityManager, KeyManager, SecureSessionManager};
 use crate::transfers::TransferManager;
 use crate::trusted_devices::TrustedDeviceManager;
+use crate::updater::UpdaterManager;
 
 pub struct AppState {
     pub local_device: Arc<Mutex<LocalDeviceInfo>>,
@@ -33,6 +34,7 @@ pub struct AppState {
     pub privacy_manager: Arc<PrivacyManager>,
     pub preferences_manager: Arc<PreferencesManager>,
     pub diagnostics: Arc<DiagnosticsLogger>,
+    pub updater_manager: Arc<UpdaterManager>,
 }
 
 impl AppState {
@@ -71,6 +73,10 @@ impl AppState {
         ));
         let preferences_manager = Arc::new(PreferencesManager::new(Arc::clone(&security_repo)));
         let secure_session_manager = Arc::new(SecureSessionManager::new(Arc::clone(&security_audit)));
+        let updater_manager = Arc::new(UpdaterManager::new(
+            Arc::clone(&security_repo),
+            Arc::clone(&diagnostics),
+        ));
 
         let local_device = LocalDeviceInfo {
             id: stable_device_id,
@@ -78,7 +84,7 @@ impl AppState {
             device_model: default_device_model(&platform),
             platform,
             device_type: DeviceType::Desktop,
-            version: "1.0.0".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
             protocol_version: "1.0".to_string(),
             port: 53317,
             ip_addresses,
@@ -123,7 +129,11 @@ impl AppState {
             LogLevel::INFO,
             "runtime",
             "BeamDrop backend services initialized",
-            Some(&format!("platform={}", std::env::consts::OS)),
+            Some(&format!(
+                "version={} platform={}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS
+            )),
         );
 
         Self {
@@ -143,6 +153,7 @@ impl AppState {
             privacy_manager,
             preferences_manager,
             diagnostics,
+            updater_manager,
         }
     }
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>BeamDrop discovers nearby desktop and Android devices over your local Wi-Fi network and transfers files directly between peers.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_beamdrop._tcp</string>
+    <string>_localsend._tcp</string>
+  </array>
+  <key>NSCameraUsageDescription</key>
+  <string>BeamDrop uses the camera only when you choose to scan a peer device pairing QR code.</string>
+</dict>
+</plist>
