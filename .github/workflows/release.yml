@@ -25,38 +25,61 @@ jobs:
     name: Pre-Release Test & Audit Gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
         with:
-          node-version: 22
-          cache: npm
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
       - name: Install Linux Tauri libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: dtolnay/rust-toolchain@stable
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
-      - uses: swatinem/rust-cache@v2
+          components: clippy, rustfmt
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+
       - name: Verify synchronized version metadata
         run: node scripts/sync-version.mjs
-      - name: Frontend lint, tests & production build
+
+      - name: Frontend install, typecheck, tests & production build
         run: |
           npm ci
-          npm run lint
+          npx tsc --noEmit
           npx tsx --test tests/phase8_ui_helpers.test.ts
           npm test
           npm run build
-      - name: Rust tests & clippy check
+
+      - name: Rust tests & Clippy check
         working-directory: src-tauri
         run: |
           cargo test --all-targets
-          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets --all-features -- -D warnings
 
   build-release:
-    name: Build & Package (${{ matrix.platform }})
+    name: Build & Package (${{ matrix.platform }} / ${{ matrix.target }})
     needs: verify
     strategy:
       fail-fast: false
@@ -76,18 +99,23 @@ jobs:
             args: --target x86_64-apple-darwin --bundles dmg,app
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
         with:
-          node-version: 22
-          cache: npm
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
-      - uses: swatinem/rust-cache@v2
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
 
@@ -95,13 +123,34 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm
 
-      - name: Install frontend dependencies
-        run: npm ci
+      - name: Install frontend dependencies & verify build
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
 
-      - name: Build Tauri installers & updater bundles
-        uses: tauri-apps/tauri-action@v0
+      - name: Enable signed updater artifacts when signing key is configured
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          node -e "if (process.env.TAURI_SIGNING_PRIVATE_KEY) { const fs = require('fs'); const p = 'src-tauri/tauri.conf.json'; const c = JSON.parse(fs.readFileSync(p, 'utf8')); c.bundle.createUpdaterArtifacts = true; fs.writeFileSync(p, JSON.stringify(c, null, 2) + '\n'); console.log('Enabled createUpdaterArtifacts for signed release'); } else { console.log('TAURI_SIGNING_PRIVATE_KEY not set; building unsigned installers'); }"
+
+      - name: Build Tauri installers & release bundles
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -125,12 +174,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-checksums
-          find src-tauri/target -type f \( -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.dmg" -o -name "*.tar.gz" \) -exec sha256sum {} + > release-checksums/SHA256SUMS-${{ matrix.target }}.txt || true
+          find src-tauri/target -type f \( -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.dmg" -o -name "*.tar.gz" \) -exec sha256sum {} + > release-checksums/SHA256SUMS-${{ matrix.target }}.txt
 
       - name: Upload checksum manifests
         if: matrix.platform != 'windows-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: checksums-${{ matrix.target }}
           path: release-checksums/SHA256SUMS-${{ matrix.target }}.txt
-          if-no-files-found: ignore
+          if-no-files-found: error

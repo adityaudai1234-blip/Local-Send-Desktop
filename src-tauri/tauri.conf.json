@@ -30,7 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "publisher": "BeamDrop Contributors",
     "copyright": "Copyright (c) 2026 BeamDrop Contributors",
     "licenseFile": "../LICENSE",
