@@ -8,6 +8,7 @@ use crate::transfers::recovery::RecoverableTransferInfo;
 use crate::transfers::scheduler::QueuedTransferInfo;
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn start_file_transfer(
     recipient_id: String,
     recipient_name: String,

@@ -5,6 +5,7 @@ use crate::protocol::messages::{MessageType, ProtocolMessage};
 use crate::services::AppState;
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn connect_to_device(
     device_id: String,
     device_name: String,

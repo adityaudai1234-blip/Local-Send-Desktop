@@ -83,6 +83,7 @@ impl HandshakeManager {
         was_active
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn handle_incoming_request(
         &self,
         session_id: &str,
@@ -161,5 +162,11 @@ impl HandshakeManager {
         };
 
         Ok(request)
+    }
+}
+
+impl Default for HandshakeManager {
+    fn default() -> Self {
+        Self::new()
     }
 }

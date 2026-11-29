@@ -8,6 +8,7 @@ use crate::adaptive_chunking::{
     MAX_ADAPTIVE_CHUNK_SIZE, MIN_ADAPTIVE_CHUNK_SIZE,
 };
 use crate::io_optimizer::{checked_next_offset, evaluate_disk_space, ChunkBufferPool};
+use crate::models::Platform;
 use crate::performance::settings::{
     load_optimization_settings, save_optimization_settings, TransferOptimizationSettings,
 };
@@ -242,7 +243,7 @@ fn test_recovery_rejects_revoked_and_missing_part() {
     let trusted = vec![TrustedDevice {
         device_id: "peer-revoked".to_string(),
         name: "Phone".to_string(),
-        platform: "android".to_string(),
+        platform: Platform::Android,
         device_model: "Pixel".to_string(),
         ip_address: "192.168.1.50".to_string(),
         port: 53317,

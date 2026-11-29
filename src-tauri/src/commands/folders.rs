@@ -49,6 +49,7 @@ pub async fn clear_selected_folders(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn start_folder_transfer(
     recipient_id: String,
     recipient_name: String,

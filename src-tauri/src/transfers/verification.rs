@@ -30,6 +30,12 @@ impl StreamHasher {
     }
 }
 
+impl Default for StreamHasher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Asynchronously calculates SHA-256 checksum of a file without loading entire file into memory
 pub async fn calculate_file_sha256(path: &Path) -> Result<String, String> {
     let mut file = File::open(path)

@@ -50,12 +50,28 @@ impl TransferQueue {
     }
 
     pub fn release_slot(&self) {
-        let _ = self.active_count.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |val| {
-            Some(val.saturating_sub(1))
-        });
+        let mut current = self.active_count.load(Ordering::SeqCst);
+        loop {
+            let next = current.saturating_sub(1);
+            match self.active_count.compare_exchange_weak(
+                current,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break,
+                Err(val) => current = val,
+            }
+        }
     }
 
     pub fn active_count(&self) -> usize {
         self.active_count.load(Ordering::SeqCst)
+    }
+}
+
+impl Default for TransferQueue {
+    fn default() -> Self {
+        Self::new()
     }
 }

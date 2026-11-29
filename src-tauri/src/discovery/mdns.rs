@@ -125,9 +125,15 @@ impl MdnsDiscoveryManager {
                 };
                 match event {
                     ServiceEvent::ServiceResolved(info) => {
-                        let props = info.get_properties();
-                        let device_id = match props.get("id") {
-                            Some(val) => val.clone(),
+                        let prop_str = |key: &str| -> Option<String> {
+                            info.get_property_val_str(key)
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(ToString::to_string)
+                        };
+
+                        let device_id = match prop_str("id") {
+                            Some(val) => val,
                             None => continue,
                         };
 
@@ -135,31 +141,21 @@ impl MdnsDiscoveryManager {
                             continue;
                         }
 
-                        let name = props
-                            .get("alias")
-                            .cloned()
+                        let name = prop_str("alias")
                             .unwrap_or_else(|| info.get_fullname().to_string());
-                        let model = props
-                            .get("model")
-                            .cloned()
+                        let model = prop_str("model")
                             .unwrap_or_else(|| "Unknown Device".to_string());
-                        let proto = props
-                            .get("proto")
-                            .cloned()
+                        let proto = prop_str("proto")
                             .unwrap_or_else(|| "1.0".to_string());
-                        let ver = props
-                            .get("version")
-                            .cloned()
+                        let ver = prop_str("version")
                             .unwrap_or_else(|| "1.0.0".to_string());
 
-                        let platform: Platform = props
-                            .get("platform")
-                            .map(|s| serde_json::from_str(&format!("\"{}\"", s)).unwrap_or_default())
+                        let platform: Platform = prop_str("platform")
+                            .and_then(|s| serde_json::from_value(serde_json::Value::String(s)).ok())
                             .unwrap_or_default();
 
-                        let device_type: DeviceType = props
-                            .get("type")
-                            .map(|s| serde_json::from_str(&format!("\"{}\"", s)).unwrap_or(DeviceType::Desktop))
+                        let device_type: DeviceType = prop_str("type")
+                            .and_then(|s| serde_json::from_value(serde_json::Value::String(s)).ok())
                             .unwrap_or(DeviceType::Desktop);
 
                         let port = info.get_port();
@@ -183,7 +179,7 @@ impl MdnsDiscoveryManager {
                             port,
                             status: DeviceStatus::Online,
                             last_seen: Utc::now().timestamp_millis(),
-                            fingerprint: props.get("fingerprint").cloned(),
+                            fingerprint: prop_str("fingerprint"),
                             raw_service_name: Some(info.get_fullname().to_string()),
                         };
 
@@ -298,6 +294,12 @@ impl MdnsDiscoveryManager {
             advertised_name: local_device.name.clone(),
             device_count: count,
         }
+    }
+}
+
+impl Default for MdnsDiscoveryManager {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

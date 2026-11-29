@@ -22,14 +22,15 @@ pub struct SecureKeyStore;
 
 impl SecureKeyStore {
     pub fn backend_name() -> String {
-        #[cfg(target_os = "macos")]
-        return "macOS Keychain".to_string();
-        #[cfg(target_os = "windows")]
-        return "Windows Credential Manager".to_string();
-        #[cfg(target_os = "linux")]
-        return "Linux Secret Service (libsecret)".to_string();
-        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-        return "Platform Secure Store".to_string();
+        if cfg!(target_os = "macos") {
+            "macOS Keychain".to_string()
+        } else if cfg!(target_os = "windows") {
+            "Windows Credential Manager".to_string()
+        } else if cfg!(target_os = "linux") {
+            "Linux Secret Service (libsecret)".to_string()
+        } else {
+            "Platform Secure Store".to_string()
+        }
     }
 
     pub fn load_identity_seed() -> Result<Option<[u8; 32]>, String> {

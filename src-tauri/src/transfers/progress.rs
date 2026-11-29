@@ -199,3 +199,9 @@ impl SpeedCalculator {
         }
     }
 }
+
+impl Default for SpeedCalculator {
+    fn default() -> Self {
+        Self::new()
+    }
+}

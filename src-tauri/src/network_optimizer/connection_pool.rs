@@ -147,3 +147,9 @@ impl NetworkOptimizer {
         }
     }
 }
+
+impl Default for NetworkOptimizer {
+    fn default() -> Self {
+        Self::new()
+    }
+}

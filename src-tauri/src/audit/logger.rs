@@ -53,6 +53,7 @@ impl SecurityAuditLogger {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn log_event(
         &self,
         event_type: SecurityEventType,

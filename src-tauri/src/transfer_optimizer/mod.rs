@@ -66,6 +66,22 @@ impl ConcurrencyCoordinator {
     }
 }
 
+fn decrement_saturating(counter: &AtomicUsize) {
+    let mut current = counter.load(Ordering::Relaxed);
+    loop {
+        let next = current.saturating_sub(1);
+        match counter.compare_exchange_weak(
+            current,
+            next,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => break,
+            Err(observed) => current = observed,
+        }
+    }
+}
+
 pub struct FileOpGuard {
     _permit: OwnedSemaphorePermit,
     counter: Arc<AtomicUsize>,
@@ -73,9 +89,7 @@ pub struct FileOpGuard {
 
 impl Drop for FileOpGuard {
     fn drop(&mut self) {
-        let _ = self.counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-            Some(v.saturating_sub(1))
-        });
+        decrement_saturating(&self.counter);
     }
 }
 
@@ -86,8 +100,6 @@ pub struct ChunkOpGuard {
 
 impl Drop for ChunkOpGuard {
     fn drop(&mut self) {
-        let _ = self.counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-            Some(v.saturating_sub(1))
-        });
+        decrement_saturating(&self.counter);
     }
 }

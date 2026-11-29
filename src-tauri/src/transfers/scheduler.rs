@@ -309,3 +309,9 @@ impl TransferScheduler {
         boosts
     }
 }
+
+impl Default for TransferScheduler {
+    fn default() -> Self {
+        Self::new()
+    }
+}

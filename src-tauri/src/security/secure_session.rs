@@ -194,6 +194,7 @@ impl SecureSessionManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn establish_session(
         &self,
         session_id: String,

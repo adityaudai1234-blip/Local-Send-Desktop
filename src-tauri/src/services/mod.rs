@@ -168,25 +168,26 @@ impl AppState {
     }
 }
 
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn default_device_name() -> String {
-    #[cfg(target_os = "macos")]
-    return "MacBook Pro".to_string();
-    #[cfg(target_os = "windows")]
-    return "Windows Desktop".to_string();
-    #[cfg(target_os = "linux")]
-    return "Linux Workstation".to_string();
-    #[cfg(target_os = "android")]
-    return "Android Device".to_string();
-    #[cfg(target_os = "ios")]
-    return "iPhone".to_string();
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "windows",
-        target_os = "linux",
-        target_os = "android",
-        target_os = "ios"
-    )))]
-    "BeamDrop Device".to_string()
+    if cfg!(target_os = "macos") {
+        "MacBook Pro".to_string()
+    } else if cfg!(target_os = "windows") {
+        "Windows Desktop".to_string()
+    } else if cfg!(target_os = "linux") {
+        "Linux Workstation".to_string()
+    } else if cfg!(target_os = "android") {
+        "Android Device".to_string()
+    } else if cfg!(target_os = "ios") {
+        "iPhone".to_string()
+    } else {
+        "BeamDrop Device".to_string()
+    }
 }
 
 fn default_device_model(platform: &Platform) -> String {

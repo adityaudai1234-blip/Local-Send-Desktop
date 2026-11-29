@@ -137,6 +137,7 @@ impl ConnectionManager {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn connect_to_device(
         &self,
         device_id: String,
@@ -319,7 +320,7 @@ impl ConnectionManager {
                         CipherSuite::ChaCha20Poly1305,
                         Some(&app_handle_clone),
                     );
-                    if let Ok(ephemeral_session) = EncryptedSession::from_key_bytes(&derived.data_tx_key) {
+                    if let Ok(ephemeral_session) = EncryptedSession::from_key_bytes(&derived.control_tx_key) {
                         sessions_clone
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())

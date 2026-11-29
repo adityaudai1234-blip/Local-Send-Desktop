@@ -14,24 +14,19 @@ pub enum Platform {
 
 impl Default for Platform {
     fn default() -> Self {
-        #[cfg(target_os = "windows")]
-        return Platform::Windows;
-        #[cfg(target_os = "macos")]
-        return Platform::MacOS;
-        #[cfg(target_os = "linux")]
-        return Platform::Linux;
-        #[cfg(target_os = "android")]
-        return Platform::Android;
-        #[cfg(target_os = "ios")]
-        return Platform::Ios;
-        #[cfg(not(any(
-            target_os = "windows",
-            target_os = "macos",
-            target_os = "linux",
-            target_os = "android",
-            target_os = "ios"
-        )))]
-        Platform::Unknown
+        if cfg!(target_os = "windows") {
+            Platform::Windows
+        } else if cfg!(target_os = "macos") {
+            Platform::MacOS
+        } else if cfg!(target_os = "linux") {
+            Platform::Linux
+        } else if cfg!(target_os = "android") {
+            Platform::Android
+        } else if cfg!(target_os = "ios") {
+            Platform::Ios
+        } else {
+            Platform::Unknown
+        }
     }
 }
 

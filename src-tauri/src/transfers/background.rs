@@ -60,3 +60,9 @@ impl BackgroundTransferCoordinator {
         }
     }
 }
+
+impl Default for BackgroundTransferCoordinator {
+    fn default() -> Self {
+        Self::new()
+    }
+}

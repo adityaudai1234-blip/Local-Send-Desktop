@@ -94,6 +94,7 @@ impl FileSender {
 
     /// Streams all files in the transfer session chunk-by-chunk over authenticated channel using
     /// buffered async I/O, pooled reusable buffers, 64-bit offsets, and adaptive chunk sizing.
+    #[allow(clippy::too_many_arguments)]
     pub async fn stream_session_files<F>(
         &self,
         session: &mut TransferSession,
@@ -112,37 +113,53 @@ impl FileSender {
 
         let total_files = session.files.len();
         let peer_cap = peer_max_chunk_size.or(Some(ANDROID_WIRE_SAFE_CAP));
+        let transfer_id = session.transfer_id.clone();
+        let sender_device_id = session.sender_device_id.clone();
+        let recipient_device_id = session.recipient_device_id.clone();
+        let total_bytes = session.total_bytes;
 
-        for (file_idx, file_item) in session.files.iter_mut().enumerate() {
+        for file_idx in 0..total_files {
             if is_cancelled.load(Ordering::SeqCst) {
                 return Err("Transfer was cancelled by sender".to_string());
             }
 
-            if file_item.is_directory {
+            let (file_id, file_name, file_size, file_path_opt, relative_path, is_directory) = {
+                let item = &session.files[file_idx];
+                (
+                    item.file_id.clone(),
+                    item.name.clone(),
+                    item.size,
+                    item.path.clone(),
+                    item.relative_path.clone(),
+                    item.is_directory,
+                )
+            };
+
+            if is_directory {
                 let dir_msg = ProtocolMessage::new(
-                    session.sender_device_id.clone(),
-                    session.recipient_device_id.clone(),
+                    sender_device_id.clone(),
+                    recipient_device_id.clone(),
                     MessageType::FileMetadata,
                     serde_json::json!({
-                        "transferId": session.transfer_id,
-                        "fileId": file_item.file_id,
-                        "fileName": file_item.name,
-                        "relativePath": file_item.relative_path,
+                        "transferId": transfer_id,
+                        "fileId": file_id,
+                        "fileName": file_name,
+                        "relativePath": relative_path,
                         "isDirectory": true,
                         "fileSize": 0
                     }),
                 );
                 self.connection_manager
-                    .send_protocol_message(&session.recipient_device_id, &dir_msg)
+                    .send_protocol_message(&recipient_device_id, &dir_msg)
                     .await?;
-                file_item.is_verified = true;
-                file_item.status = TransferStatus::Completed;
+                session.files[file_idx].is_verified = true;
+                session.files[file_idx].status = TransferStatus::Completed;
                 continue;
             }
 
-            let file_path_str = match &file_item.path {
-                Some(p) => p.clone(),
-                None => return Err(format!("File path missing for {}", file_item.name)),
+            let file_path_str = match file_path_opt {
+                Some(p) => p,
+                None => return Err(format!("File path missing for {}", file_name)),
             };
 
             let file_path = Path::new(&file_path_str);
@@ -155,7 +172,7 @@ impl FileSender {
 
             let async_file = File::open(file_path)
                 .await
-                .map_err(|e| format!("Failed to open file {}: {}", file_item.name, e))?;
+                .map_err(|e| format!("Failed to open file {}: {}", file_name, e))?;
             self.buffer_pool.increment_file_handles();
 
             let mut reader = BufReader::with_capacity(WRITE_BUFFER_CAPACITY, async_file);
@@ -163,8 +180,8 @@ impl FileSender {
 
             let initial_signals = ChunkAdaptationSignals {
                 rolling_speed_bps: speed_calc.current_speed(),
-                file_size_bytes: file_item.size,
-                bytes_remaining: session.total_bytes.saturating_sub(session.bytes_transferred),
+                file_size_bytes: file_size,
+                bytes_remaining: total_bytes.saturating_sub(session.bytes_transferred),
                 recent_retries: retry_attempts,
                 disk_write_latency_us: self.throughput_monitor.average_write_latency_us(),
                 buffer_memory_pressure_pct: self.buffer_pool.memory_pressure_pct(),
@@ -228,12 +245,12 @@ impl FileSender {
 
                     let chunk_hex = hex::encode(chunk_slice);
                     let chunk_msg = ProtocolMessage::new(
-                        session.sender_device_id.clone(),
-                        session.recipient_device_id.clone(),
+                        sender_device_id.clone(),
+                        recipient_device_id.clone(),
                         MessageType::FileChunk,
                         serde_json::json!({
-                            "transferId": session.transfer_id,
-                            "fileId": file_item.file_id,
+                            "transferId": transfer_id,
+                            "fileId": file_id,
                             "offset": current_offset,
                             "chunkLength": bytes_read,
                             "dataHex": chunk_hex
@@ -241,7 +258,7 @@ impl FileSender {
                     );
 
                     self.connection_manager
-                        .send_protocol_message(&session.recipient_device_id, &chunk_msg)
+                        .send_protocol_message(&recipient_device_id, &chunk_msg)
                         .await?;
 
                     chunk_counter += 1;
@@ -250,10 +267,8 @@ impl FileSender {
                     if chunk_counter % 4 == 0 {
                         let next_signals = ChunkAdaptationSignals {
                             rolling_speed_bps: speed_calc.current_speed(),
-                            file_size_bytes: file_item.size,
-                            bytes_remaining: session
-                                .total_bytes
-                                .saturating_sub(session.bytes_transferred),
+                            file_size_bytes: file_size,
+                            bytes_remaining: total_bytes.saturating_sub(session.bytes_transferred),
                             recent_retries: retry_attempts,
                             disk_write_latency_us: self.throughput_monitor.average_write_latency_us(),
                             buffer_memory_pressure_pct: self.buffer_pool.memory_pressure_pct(),
@@ -266,20 +281,18 @@ impl FileSender {
                     }
 
                     // Throttled progress updates to prevent IPC flooding
-                    if speed_calc.should_emit_update()
-                        || session.bytes_transferred >= session.total_bytes
-                    {
+                    if speed_calc.should_emit_update() || session.bytes_transferred >= total_bytes {
                         let current_speed = speed_calc.current_speed();
                         let average_speed = speed_calc.average_speed();
                         let peak_speed = speed_calc.peak_speed();
-                        let remaining = session.total_bytes.saturating_sub(session.bytes_transferred);
-                        let eta = speed_calc.estimate_eta_reliable(remaining, session.total_bytes);
+                        let remaining = total_bytes.saturating_sub(session.bytes_transferred);
+                        let eta = speed_calc.estimate_eta_reliable(remaining, total_bytes);
 
                         session.speed_bytes_per_sec = current_speed;
                         session.estimated_seconds_remaining = eta;
 
                         self.throughput_monitor.update_transfer_speed(
-                            &session.transfer_id,
+                            &transfer_id,
                             PerTransferSpeedRecord {
                                 current_speed_bps: current_speed,
                                 average_speed_bps: average_speed,
@@ -292,13 +305,13 @@ impl FileSender {
                         );
 
                         on_progress(TransferProgressEvent {
-                            transfer_id: session.transfer_id.clone(),
-                            file_id: file_item.file_id.clone(),
-                            file_name: file_item.name.clone(),
+                            transfer_id: transfer_id.clone(),
+                            file_id: file_id.clone(),
+                            file_name: file_name.clone(),
                             current_file_index: file_idx + 1,
                             total_files,
                             bytes_transferred: session.bytes_transferred,
-                            total_bytes: session.total_bytes,
+                            total_bytes,
                             percentage: session.progress_percentage(),
                             speed_bytes_per_sec: current_speed,
                             average_speed_bps: average_speed,
@@ -321,40 +334,40 @@ impl FileSender {
             drop(reader);
             self.buffer_pool.decrement_file_handles();
 
+            session.files[file_idx].bytes_transferred = file_bytes_transferred;
             loop_res?;
 
             let computed_checksum = stream_hasher.finalize_hex();
-            file_item.sha256_checksum = Some(computed_checksum.clone());
-            file_item.bytes_transferred = file_bytes_transferred;
-            file_item.is_verified = true;
-            file_item.status = TransferStatus::Completed;
+            session.files[file_idx].sha256_checksum = Some(computed_checksum.clone());
+            session.files[file_idx].is_verified = true;
+            session.files[file_idx].status = TransferStatus::Completed;
 
             let verif_payload = FileVerificationPayload {
-                transfer_id: session.transfer_id.clone(),
-                file_id: file_item.file_id.clone(),
+                transfer_id: transfer_id.clone(),
+                file_id,
                 sender_sha256: computed_checksum,
                 total_bytes_sent: file_bytes_transferred,
             };
 
             let verif_msg = ProtocolMessage::new(
-                session.sender_device_id.clone(),
-                session.recipient_device_id.clone(),
+                sender_device_id.clone(),
+                recipient_device_id.clone(),
                 MessageType::FileVerification,
                 serde_json::to_value(verif_payload).map_err(|e| e.to_string())?,
             );
 
             self.connection_manager
-                .send_protocol_message(&session.recipient_device_id, &verif_msg)
+                .send_protocol_message(&recipient_device_id, &verif_msg)
                 .await?;
         }
 
         let complete_msg = ProtocolMessage::new(
-            session.sender_device_id.clone(),
-            session.recipient_device_id.clone(),
+            sender_device_id,
+            recipient_device_id.clone(),
             MessageType::TransferCompleted,
             serde_json::json!({
-                "transferId": session.transfer_id,
-                "totalBytes": session.total_bytes,
+                "transferId": transfer_id,
+                "totalBytes": total_bytes,
                 "filesTransferred": total_files
             }),
         );

@@ -151,6 +151,12 @@ impl NotificationManager {
     }
 }
 
+impl Default for NotificationManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn infer_category(dedup_key: &str, level: &str) -> &'static str {
     if dedup_key.starts_with("incoming") {
         "incoming_transfer"

@@ -30,7 +30,7 @@ impl PairingSession {
         let expires_at = now + (SESSION_DURATION_SECONDS * 1000);
 
         let primary_ip = local_device
-            .ipAddresses
+            .ip_addresses
             .first()
             .cloned()
             .unwrap_or_else(|| "127.0.0.1".to_string());

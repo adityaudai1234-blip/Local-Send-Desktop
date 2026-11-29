@@ -89,3 +89,9 @@ impl PairingReplayGuard {
             .insert(session_id.to_string());
     }
 }
+
+impl Default for PairingReplayGuard {
+    fn default() -> Self {
+        Self::new()
+    }
+}

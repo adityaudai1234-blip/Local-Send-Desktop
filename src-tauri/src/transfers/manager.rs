@@ -217,6 +217,7 @@ impl TransferManager {
 
     // --- Outgoing Transfers ---
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_file_transfer(
         &self,
         sender_id: String,
@@ -315,6 +316,7 @@ impl TransferManager {
         Ok(session)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_folder_transfer(
         &self,
         sender_id: String,

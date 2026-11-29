@@ -1,17 +1,16 @@
-use beamdrop_lib::audit::{SecurityAuditLogger, SecurityEventType, SecurityRepository, SecuritySeverity};
+use beamdrop_lib::audit::{SecurityAuditLogger, SecurityRepository};
 use beamdrop_lib::diagnostics::{DiagnosticsLogger, LogLevel};
 use beamdrop_lib::file_system::storage::{expand_tilde_path, resolve_home_dir, set_download_directory};
 use beamdrop_lib::filesystem_security::{
     resolve_safe_destination, sanitize_untrusted_filename, sanitize_untrusted_relative_path,
-    secure_finalize_part_file,
 };
 use beamdrop_lib::history::filters::HistoryFilterOptions;
 use beamdrop_lib::history::repository::HistoryRepository;
-use beamdrop_lib::models::Platform;
+use beamdrop_lib::models::{DeviceType, LocalDeviceInfo, Platform};
 use beamdrop_lib::pairing::{HandshakeManager, PairingSession};
 use beamdrop_lib::security::{
     check_pinned_identity, CipherSuite, EphemeralKeyExchange, IdentityManager, IdentityPinOutcome,
-    NonceReplayWindow, PairingReplayGuard, SecureSessionManager,
+    KeyManager, PairingReplayGuard, ReplayProtector, SecureSessionManager,
 };
 use beamdrop_lib::transfers::metadata::{
     TransferDirection, TransferFileItem, TransferSession, TransferStatus,
@@ -20,6 +19,7 @@ use beamdrop_lib::transfers::priority::TransferPriority;
 use beamdrop_lib::transfers::receiver::FileReceiver;
 use beamdrop_lib::io_optimizer::{checked_next_offset, ChunkBufferPool};
 use beamdrop_lib::throughput_monitor::ThroughputMonitor;
+use chrono::Utc;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -29,18 +29,23 @@ fn pairing_session_prevents_replay_and_verifies_key_pinning() {
     let sec_repo = Arc::new(SecurityRepository::new_in_memory().unwrap());
     let local_identity = IdentityManager::new("dev-local-1".to_string(), Arc::clone(&sec_repo));
     let pub_id = local_identity.get_public_identity();
+    let key_manager = KeyManager::new();
+
+    let local_device = LocalDeviceInfo {
+        id: pub_id.device_id,
+        name: "Studio Mac".to_string(),
+        device_model: "MacBook Pro".to_string(),
+        platform: Platform::MacOS,
+        device_type: DeviceType::Desktop,
+        version: "1.0.0".to_string(),
+        protocol_version: "1.0".to_string(),
+        port: 53317,
+        ip_addresses: vec!["192.168.1.10".to_string()],
+        is_discoverable: true,
+    };
 
     let handshake = HandshakeManager::new();
-    let session = PairingSession::new(
-        pub_id.device_id.clone(),
-        "Studio Mac".to_string(),
-        Platform::MacOS,
-        "192.168.1.10".to_string(),
-        53317,
-        pub_id.public_key_hex.clone(),
-        pub_id.fingerprint.clone(),
-        pub_id.key_version,
-    );
+    let session = PairingSession::new(&local_device, &key_manager);
     let session_id = session.session_id.clone();
     handshake.set_session(session);
 
@@ -61,8 +66,9 @@ fn pairing_session_prevents_replay_and_verifies_key_pinning() {
 
     // Simulate consuming token on pairing acceptance and verifying replay rejection
     let guard = PairingReplayGuard::new();
-    assert!(guard.consume_once(&session_id).is_ok());
-    assert!(guard.consume_once(&session_id).is_err());
+    assert!(!guard.is_consumed(&session_id));
+    guard.mark_consumed(&session_id);
+    assert!(guard.is_consumed(&session_id));
 
     // Identity pinning must reject key replacement
     let pin_match = check_pinned_identity(
@@ -92,7 +98,8 @@ fn pairing_session_prevents_replay_and_verifies_key_pinning() {
 fn encrypted_channel_enforces_aead_confidentiality_and_replay_window() {
     let sec_repo = Arc::new(SecurityRepository::new_in_memory().unwrap());
     let audit = Arc::new(SecurityAuditLogger::new(Arc::clone(&sec_repo)));
-    let manager = SecureSessionManager::new(audit);
+    let alice_manager = SecureSessionManager::new(Arc::clone(&audit));
+    let bob_manager = SecureSessionManager::new(audit);
 
     let alice_kex = EphemeralKeyExchange::generate();
     let bob_kex = EphemeralKeyExchange::generate();
@@ -103,35 +110,57 @@ fn encrypted_channel_enforces_aead_confidentiality_and_replay_window() {
         .derive_keys(&alice_kex.public_key_bytes, "sess-test-1", false)
         .unwrap();
 
-    assert_eq!(alice_keys.control_tx_key, bob_keys.control_tx_key);
+    assert_eq!(alice_keys.control_tx_key, bob_keys.control_rx_key);
+    assert_eq!(alice_keys.control_rx_key, bob_keys.control_tx_key);
+    assert_eq!(alice_keys.sas_code, bob_keys.sas_code);
 
-    manager
+    let shared_secret = b"beamdrop-shared-ecdh-session-key";
+    alice_manager
         .establish_session(
             "sess-test-1".to_string(),
-            "peer-1".to_string(),
-            Some("Peer One"),
+            "peer-bob".to_string(),
+            Some("Peer Bob"),
             "AA:BB".to_string(),
-            &alice_keys.control_tx_key,
+            shared_secret,
             true,
             CipherSuite::ChaCha20Poly1305,
             None,
         )
         .unwrap();
 
+    bob_manager
+        .establish_session(
+            "sess-test-1".to_string(),
+            "peer-alice".to_string(),
+            Some("Peer Alice"),
+            "CC:DD".to_string(),
+            shared_secret,
+            false,
+            CipherSuite::ChaCha20Poly1305,
+            None,
+        )
+        .unwrap();
+
     let plaintext = br#"{"type":"TransferRequest","bytes":1024}"#;
-    let envelope = manager.encrypt_control_for_peer("peer-1", plaintext).unwrap();
-    let decrypted = manager.decrypt_control_from_peer("peer-1", &envelope).unwrap();
+    let envelope = alice_manager
+        .encrypt_control_for_peer("peer-bob", plaintext)
+        .unwrap();
+    let decrypted = bob_manager
+        .decrypt_control_from_peer("peer-alice", &envelope, None)
+        .unwrap();
     assert_eq!(decrypted, plaintext);
 
     // Replayed sequence number must fail
-    let replay = manager.decrypt_control_from_peer("peer-1", &envelope);
+    let replay = bob_manager.decrypt_control_from_peer("peer-alice", &envelope, None);
     assert!(replay.is_err());
 
-    // Monotonic nonce window checks
-    let mut win = NonceReplayWindow::new();
-    assert!(win.check_and_accept(1).is_ok());
-    assert!(win.check_and_accept(2).is_ok());
-    assert!(win.check_and_accept(2).is_err());
+    // Monotonic sequence & duplicate messageId anti-replay checks
+    let now = Utc::now().timestamp_millis();
+    let mut win = ReplayProtector::new("sess-test-1".to_string(), now + 60_000);
+    assert!(win.validate_incoming_at("sess-test-1", "msg-1", 1, now, now).is_ok());
+    assert!(win.validate_incoming_at("sess-test-1", "msg-2", 2, now, now).is_ok());
+    assert!(win.validate_incoming_at("sess-test-1", "msg-3", 2, now, now).is_err());
+    assert!(win.validate_incoming_at("sess-test-1", "msg-1", 3, now, now).is_err());
 }
 
 #[test]

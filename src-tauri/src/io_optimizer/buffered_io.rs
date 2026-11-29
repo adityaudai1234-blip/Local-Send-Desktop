@@ -216,11 +216,18 @@ impl ChunkBufferPool {
     }
 
     pub fn decrement_file_handles(&self) {
-        let _ = self
-            .active_file_handles
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                Some(v.saturating_sub(1))
-            });
+        Self::saturating_sub_atomic(&self.active_file_handles, 1);
+    }
+
+    fn saturating_sub_atomic(atom: &AtomicUsize, delta: usize) {
+        let mut current = atom.load(Ordering::Relaxed);
+        loop {
+            let next = current.saturating_sub(delta);
+            match atom.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(observed) => current = observed,
+            }
+        }
     }
 
     pub fn snapshot(&self) -> (usize, usize, usize, usize, usize) {
@@ -241,16 +248,8 @@ impl ChunkBufferPool {
 
     fn release_raw(&self, mut buf: Vec<u8>) {
         let cap = buf.capacity();
-        let _ = self
-            .active_buffers
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                Some(v.saturating_sub(1))
-            });
-        let _ = self
-            .active_bytes
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                Some(v.saturating_sub(cap))
-            });
+        Self::saturating_sub_atomic(&self.active_buffers, 1);
+        Self::saturating_sub_atomic(&self.active_bytes, cap);
 
         // Zeroize sensitive buffer bytes briefly only up to current length and keep pool bounded
         buf.clear();
@@ -260,6 +259,12 @@ impl ChunkBufferPool {
                 guard.push_back(buf);
             }
         }
+    }
+}
+
+impl Default for ChunkBufferPool {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

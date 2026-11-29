@@ -69,27 +69,66 @@ impl RecoveryManager {
         };
 
         let download_dir = get_download_directory();
-        let trusted_list = trusted_mgr.get_trusted_devices();
-
         let mut cleaned_parts = 0usize;
         let mut items = Vec::with_capacity(sessions.len());
 
-        for s in sessions {
-            let is_revoked = security_repo
-                .map(|repo| {
-                    let peer_id = if matches!(s.direction, super::metadata::TransferDirection::Incoming) {
-                        &s.sender_device_id
-                    } else {
-                        &s.recipient_device_id
-                    };
-                    repo.is_device_revoked(peer_id)
-                })
-                .unwrap_or(false);
+        match trusted_mgr.get_trusted_devices() {
+            Ok(trusted_list) => {
+                for s in sessions {
+                    let is_revoked = security_repo
+                        .map(|repo| {
+                            let peer_id = if matches!(s.direction, super::metadata::TransferDirection::Incoming) {
+                                &s.sender_device_id
+                            } else {
+                                &s.recipient_device_id
+                            };
+                            repo.is_device_revoked(peer_id)
+                        })
+                        .unwrap_or(false);
 
-            let (info, cleaned) =
-                Self::evaluate_session_strict(&s, &download_dir, &trusted_list, is_revoked);
-            cleaned_parts += cleaned;
-            items.push(info);
+                    let (info, cleaned) =
+                        Self::evaluate_session_strict(&s, &download_dir, &trusted_list, is_revoked);
+                    cleaned_parts += cleaned;
+                    items.push(info);
+                }
+            }
+            Err(err) => {
+                for s in sessions {
+                    let is_incoming = matches!(s.direction, super::metadata::TransferDirection::Incoming);
+                    let (peer_id, peer_name) = if is_incoming {
+                        (s.sender_device_id.clone(), s.sender_device_name.clone())
+                    } else {
+                        (s.recipient_device_id.clone(), s.recipient_device_name.clone())
+                    };
+                    let root_name = s.root_folder_name.clone().unwrap_or_else(|| {
+                        s.files
+                            .first()
+                            .map(|f| f.name.clone())
+                            .unwrap_or_else(|| "Transfer".to_string())
+                    });
+                    items.push(RecoverableTransferInfo {
+                        transfer_id: s.transfer_id,
+                        root_name,
+                        direction: if is_incoming {
+                            "incoming".to_string()
+                        } else {
+                            "outgoing".to_string()
+                        },
+                        peer_device_id: peer_id,
+                        peer_device_name: peer_name,
+                        total_bytes: s.total_bytes,
+                        bytes_transferred: s.bytes_transferred,
+                        partial_file_exists: false,
+                        can_resume: false,
+                        can_retry_fresh: false,
+                        reason: format!(
+                            "Trusted device vault unavailable ({}); recovery blocked for safety",
+                            err
+                        ),
+                        started_at: s.started_at,
+                    });
+                }
+            }
         }
 
         let recoverable_count = items.len();

@@ -1,8 +1,3 @@
-use chrono::Utc;
-use std::sync::Arc;
-use std::time::Duration;
-use tauri::{AppHandle, Emitter};
-
 pub const HEARTBEAT_INTERVAL_SECONDS: u64 = 5;
 pub const HEARTBEAT_TIMEOUT_MS: i64 = 15_000;
 

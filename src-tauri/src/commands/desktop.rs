@@ -269,7 +269,18 @@ pub async fn export_diagnostics_bundle(
         .filter(|c| matches!(c.state, ConnectionState::Connected))
         .count();
     let active_transfers = state.transfer_manager.get_background_transfer_status().active_transfers_count;
-    let trusted_devices_count = state.trusted_devices_manager.get_trusted_devices().len();
+    let trusted_devices_count = match state.trusted_devices_manager.get_trusted_devices() {
+        Ok(devices) => devices.len(),
+        Err(err) => {
+            state.diagnostics.log(
+                LogLevel::WARN,
+                "diagnostics",
+                "Failed to query trusted devices for diagnostics bundle",
+                Some(&err),
+            );
+            return Err(format!("Failed to query trusted devices: {}", err));
+        }
+    };
     let strict_identity_pinning = state.privacy_manager.get_settings().strict_identity_pinning;
     let discovery_active = state
         .discovery_manager

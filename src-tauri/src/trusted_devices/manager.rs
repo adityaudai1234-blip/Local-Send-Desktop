@@ -92,3 +92,9 @@ impl TrustedDeviceManager {
         Ok(existing)
     }
 }
+
+impl Default for TrustedDeviceManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}

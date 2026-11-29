@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use super::storage::expand_tilde_path;

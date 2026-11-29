@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,5 +64,11 @@ impl NetworkStatsTracker {
             active_connections_count: active_count,
             uptime_seconds: uptime,
         }
+    }
+}
+
+impl Default for NetworkStatsTracker {
+    fn default() -> Self {
+        Self::new()
     }
 }
