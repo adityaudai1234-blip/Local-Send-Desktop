@@ -106,6 +106,10 @@ jobs:
       - name: Build frontend production bundle
         run: npm run build
 
+      - name: Check Rust formatting
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check
+
       - name: Run Rust cargo check
         working-directory: src-tauri
         run: cargo check --all-targets

@@ -170,12 +170,45 @@ fn filesystem_security_blocks_traversal_reserved_names_and_symlink_escapes() {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
 
-    // Path traversal blocked
+    // Path traversal, control chars, and Windows reserved device names blocked
     assert!(sanitize_untrusted_relative_path("../etc/passwd").is_err());
+    assert!(sanitize_untrusted_relative_path("..\\etc\\passwd").is_err());
     assert!(sanitize_untrusted_relative_path("folder/../../secret.key").is_err());
     assert!(sanitize_untrusted_filename("bad\0name.txt").is_err());
-    assert!(sanitize_untrusted_filename("CON").is_err());
-    assert!(sanitize_untrusted_filename("NUL.txt").is_err());
+    assert!(sanitize_untrusted_filename("bad\nname.txt").is_err());
+    for reserved in [
+        "CON",
+        "con",
+        "Con",
+        "CON.txt",
+        "CON .txt",
+        "CON.",
+        "NUL",
+        "NUL.log",
+        "PRN",
+        "AUX",
+        "COM1",
+        "COM9",
+        "LPT1",
+        "LPT9",
+        "COM1.txt",
+        "LPT9.log",
+    ] {
+        assert!(
+            sanitize_untrusted_filename(reserved).is_err(),
+            "expected '{}' to be rejected",
+            reserved
+        );
+    }
+    assert!(sanitize_untrusted_relative_path("nested/CON.txt").is_err());
+
+    // Legitimate and Unicode filenames remain accepted
+    assert_eq!(sanitize_untrusted_filename("console.txt").unwrap(), "console.txt");
+    assert_eq!(sanitize_untrusted_filename("com10.txt").unwrap(), "com10.txt");
+    assert_eq!(
+        sanitize_untrusted_filename("東京_写真.png").unwrap(),
+        "東京_写真.png"
+    );
 
     // Safe nested relative path allowed & created
     let safe_path = resolve_safe_destination(

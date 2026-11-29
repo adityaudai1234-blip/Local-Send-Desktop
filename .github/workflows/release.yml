@@ -72,9 +72,11 @@ jobs:
           npm test
           npm run build
 
-      - name: Rust tests & Clippy check
+      - name: Rust formatting, check, tests & Clippy
         working-directory: src-tauri
         run: |
+          cargo fmt --all -- --check
+          cargo check --all-targets
           cargo test --all-targets
           cargo clippy --all-targets --all-features -- -D warnings
 

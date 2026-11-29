@@ -174,8 +174,8 @@ mod tests {
         assert!(sanitize_untrusted_relative_path("/etc/shadow").is_err());
         assert!(sanitize_untrusted_relative_path("C:\\Windows\\System32").is_err());
 
-        let reserved = sanitize_untrusted_filename("CON.txt").unwrap();
-        assert!(reserved.starts_with('_'));
+        assert!(sanitize_untrusted_filename("CON").is_err());
+        assert!(sanitize_untrusted_filename("CON.txt").is_err());
 
         let root = unique_temp_dir("fs");
         let safe = resolve_safe_destination(&root, "report.pdf", Some("docs/report.pdf"), false)
