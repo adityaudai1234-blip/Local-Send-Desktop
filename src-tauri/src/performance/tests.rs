@@ -7,12 +7,12 @@ use crate::adaptive_chunking::{
     AdaptiveChunkController, ChunkAdaptationSignals, ANDROID_WIRE_SAFE_CAP,
     MAX_ADAPTIVE_CHUNK_SIZE, MIN_ADAPTIVE_CHUNK_SIZE,
 };
+use crate::audit::SecurityRepository;
 use crate::io_optimizer::{checked_next_offset, evaluate_disk_space, ChunkBufferPool};
 use crate::models::Platform;
 use crate::performance::settings::{
     load_optimization_settings, save_optimization_settings, TransferOptimizationSettings,
 };
-use crate::audit::SecurityRepository;
 use crate::transfers::metadata::{
     TransferDirection, TransferFileItem, TransferSession, TransferStatus,
 };

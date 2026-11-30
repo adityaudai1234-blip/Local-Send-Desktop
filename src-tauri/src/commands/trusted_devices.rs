@@ -5,9 +5,7 @@ use crate::services::AppState;
 use crate::trusted_devices::TrustedDevice;
 
 #[tauri::command]
-pub async fn get_trusted_devices(
-    state: State<'_, AppState>,
-) -> Result<Vec<TrustedDevice>, String> {
+pub async fn get_trusted_devices(state: State<'_, AppState>) -> Result<Vec<TrustedDevice>, String> {
     state.trusted_devices_manager.get_trusted_devices()
 }
 
@@ -25,7 +23,9 @@ pub async fn remove_trusted_device(
         .transfer_manager
         .cancel_transfers_for_device(&device_id);
 
-    let success = state.trusted_devices_manager.remove_trusted_device(&device_id)?;
+    let success = state
+        .trusted_devices_manager
+        .remove_trusted_device(&device_id)?;
     if success {
         state.security_audit.log_event(
             SecurityEventType::DeviceUnpaired,
@@ -67,7 +67,9 @@ pub async fn reconnect_trusted_device(
     app_handle: AppHandle,
 ) -> Result<bool, String> {
     if state.security_repo.is_device_revoked(&device_id) {
-        return Err("Cannot reconnect: this device was revoked and must be paired again.".to_string());
+        return Err(
+            "Cannot reconnect: this device was revoked and must be paired again.".to_string(),
+        );
     }
 
     let now = chrono::Utc::now().timestamp_millis();

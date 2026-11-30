@@ -61,7 +61,10 @@ impl SecureChannelSession {
         }
     }
 
-    pub fn encrypt_control(&mut self, plaintext: &[u8]) -> Result<EncryptedControlEnvelope, String> {
+    pub fn encrypt_control(
+        &mut self,
+        plaintext: &[u8],
+    ) -> Result<EncryptedControlEnvelope, String> {
         let now = Utc::now().timestamp_millis();
         if now > self.expires_at {
             return Err("Secure session expired; re-authentication required".to_string());
@@ -93,7 +96,12 @@ impl SecureChannelSession {
 
     pub fn decrypt_control(&mut self, env: &EncryptedControlEnvelope) -> Result<Vec<u8>, String> {
         self.replay_protector
-            .validate_incoming(&env.session_id, &env.message_id, env.sequence, env.timestamp)
+            .validate_incoming(
+                &env.session_id,
+                &env.message_id,
+                env.sequence,
+                env.timestamp,
+            )
             .map_err(|e| format!("Replay protection rejected message: {}", e))?;
 
         let nonce_vec = hex::decode(&env.nonce_hex)
@@ -157,8 +165,8 @@ impl SecureChannelSession {
     }
 
     pub fn decrypt_chunk(&self, frame: &EncryptedChunkFrame) -> Result<Vec<u8>, String> {
-        let nonce_vec = hex::decode(&frame.nonce_hex)
-            .map_err(|_| "Invalid chunk nonce hex".to_string())?;
+        let nonce_vec =
+            hex::decode(&frame.nonce_hex).map_err(|_| "Invalid chunk nonce hex".to_string())?;
         if nonce_vec.len() != 12 {
             return Err("Invalid chunk nonce length".to_string());
         }
@@ -259,7 +267,12 @@ impl SecureSessionManager {
         reason: &str,
         app_handle: Option<&AppHandle>,
     ) -> bool {
-        let removed = self.sessions.lock().unwrap().remove(peer_device_id).is_some();
+        let removed = self
+            .sessions
+            .lock()
+            .unwrap()
+            .remove(peer_device_id)
+            .is_some();
         if removed {
             self.audit.log_event(
                 SecurityEventType::SecureSessionTerminated,

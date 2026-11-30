@@ -1,6 +1,6 @@
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use chrono::Utc;
 
 pub const CURRENT_PROTOCOL_VERSION: &str = "1.0";
 pub const MAX_CONTROL_MESSAGE_SIZE: usize = 1024 * 1024; // 1 MB limit for control frames
@@ -72,7 +72,12 @@ impl ProtocolMessage {
         )
     }
 
-    pub fn pong(sender_id: String, recipient_id: String, ping_id: String, ping_sent_at: i64) -> Self {
+    pub fn pong(
+        sender_id: String,
+        recipient_id: String,
+        ping_id: String,
+        ping_sent_at: i64,
+    ) -> Self {
         Self::new(
             sender_id,
             recipient_id,

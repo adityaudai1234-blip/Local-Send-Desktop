@@ -1,6 +1,6 @@
-use rand::RngCore;
 use rand::rngs::OsRng;
-use sha2::{Sha256, Digest};
+use rand::RngCore;
+use sha2::{Digest, Sha256};
 
 pub fn generate_secure_token(length_bytes: usize) -> String {
     let mut bytes = vec![0u8; length_bytes];

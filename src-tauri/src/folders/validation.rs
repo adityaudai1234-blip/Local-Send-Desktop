@@ -30,7 +30,16 @@ pub fn validate_relative_path(input: &str) -> Result<String, String> {
                 // Strip invalid control chars
                 let sanitized: String = part_str
                     .chars()
-                    .filter(|&c| c != ':' && c != '*' && c != '?' && c != '"' && c != '<' && c != '>' && c != '|' && !c.is_control())
+                    .filter(|&c| {
+                        c != ':'
+                            && c != '*'
+                            && c != '?'
+                            && c != '"'
+                            && c != '<'
+                            && c != '>'
+                            && c != '|'
+                            && !c.is_control()
+                    })
                     .collect();
 
                 if sanitized.is_empty() {
@@ -42,7 +51,9 @@ pub fn validate_relative_path(input: &str) -> Result<String, String> {
                 return Err("Parent directory traversal (..) is strictly prohibited".to_string());
             }
             Component::RootDir | Component::Prefix(_) => {
-                return Err("Absolute path components are prohibited in folder transfers".to_string());
+                return Err(
+                    "Absolute path components are prohibited in folder transfers".to_string(),
+                );
             }
             Component::CurDir => {
                 // Ignore '.'

@@ -12,8 +12,6 @@ pub async fn set_notifications_enabled(
 }
 
 #[tauri::command]
-pub async fn get_notifications_enabled(
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+pub async fn get_notifications_enabled(state: State<'_, AppState>) -> Result<bool, String> {
     Ok(state.notification_manager.is_enabled())
 }

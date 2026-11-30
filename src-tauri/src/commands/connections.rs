@@ -1,8 +1,8 @@
-use tauri::{AppHandle, State};
 use crate::models::Platform;
 use crate::networking::connection::PeerConnection;
 use crate::protocol::messages::{MessageType, ProtocolMessage};
 use crate::services::AppState;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -37,7 +37,9 @@ pub async fn disconnect_from_device(
     state: State<'_, AppState>,
     app_handle: AppHandle,
 ) -> Result<bool, String> {
-    state.connection_manager.disconnect_from_device(&device_id, &app_handle)
+    state
+        .connection_manager
+        .disconnect_from_device(&device_id, &app_handle)
 }
 
 #[tauri::command]

@@ -1,6 +1,8 @@
-use chrono::Utc;
 use crate::protocol::errors::ProtocolError;
-use crate::protocol::messages::{ProtocolMessage, CURRENT_PROTOCOL_VERSION, MAX_CONTROL_MESSAGE_SIZE};
+use crate::protocol::messages::{
+    ProtocolMessage, CURRENT_PROTOCOL_VERSION, MAX_CONTROL_MESSAGE_SIZE,
+};
+use chrono::Utc;
 
 // Allowed clock skew / replay prevention window: 60 seconds
 pub const MAX_TIMESTAMP_SKEW_MS: i64 = 60_000;

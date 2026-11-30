@@ -41,9 +41,7 @@ pub async fn remove_selected_folder(
 }
 
 #[tauri::command]
-pub async fn clear_selected_folders(
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn clear_selected_folders(state: State<'_, AppState>) -> Result<(), String> {
     state.transfer_manager.clear_selected_folders();
     Ok(())
 }

@@ -1,8 +1,8 @@
+use crate::models::LocalDeviceInfo;
+use crate::security::{generate_verification_code, KeyManager};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use crate::models::LocalDeviceInfo;
-use crate::security::{generate_verification_code, KeyManager};
 
 pub const SESSION_DURATION_SECONDS: i64 = 300; // 5 minutes
 
@@ -35,11 +35,8 @@ impl PairingSession {
             .cloned()
             .unwrap_or_else(|| "127.0.0.1".to_string());
 
-        let verification_code = generate_verification_code(
-            &session_id,
-            &local_device.id,
-            &pub_info.public_key_hex,
-        );
+        let verification_code =
+            generate_verification_code(&session_id, &local_device.id, &pub_info.public_key_hex);
 
         Self {
             session_id,

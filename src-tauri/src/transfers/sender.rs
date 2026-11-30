@@ -16,8 +16,7 @@ use crate::io_optimizer::{
 use crate::networking::ConnectionManager;
 use crate::performance::settings::TransferOptimizationSettings;
 use crate::protocol::messages::{
-    FileItemPayload, FileVerificationPayload, MessageType, ProtocolMessage,
-    TransferRequestPayload,
+    FileItemPayload, FileVerificationPayload, MessageType, ProtocolMessage, TransferRequestPayload,
 };
 use crate::throughput_monitor::{PerTransferSpeedRecord, ThroughputMonitor};
 use crate::transfer_optimizer::ConcurrencyCoordinator;
@@ -45,10 +44,7 @@ impl FileSender {
     }
 
     /// Sends the initial transfer proposal (TRANSFER_REQUEST) to peer
-    pub async fn send_transfer_request(
-        &self,
-        session: &TransferSession,
-    ) -> Result<bool, String> {
+    pub async fn send_transfer_request(&self, session: &TransferSession) -> Result<bool, String> {
         let files_payload: Vec<FileItemPayload> = session
             .files
             .iter()
@@ -232,7 +228,8 @@ impl FileSender {
                     }
 
                     let current_offset = file_bytes_transferred;
-                    file_bytes_transferred = checked_next_offset(file_bytes_transferred, bytes_read)?;
+                    file_bytes_transferred =
+                        checked_next_offset(file_bytes_transferred, bytes_read)?;
                     session.bytes_transferred =
                         checked_next_offset(session.bytes_transferred, bytes_read)?;
 
@@ -270,7 +267,9 @@ impl FileSender {
                             file_size_bytes: file_size,
                             bytes_remaining: total_bytes.saturating_sub(session.bytes_transferred),
                             recent_retries: retry_attempts,
-                            disk_write_latency_us: self.throughput_monitor.average_write_latency_us(),
+                            disk_write_latency_us: self
+                                .throughput_monitor
+                                .average_write_latency_us(),
                             buffer_memory_pressure_pct: self.buffer_pool.memory_pressure_pct(),
                             peer_max_chunk_size: peer_cap,
                             adaptive_enabled: opt_settings.adaptive_chunking_enabled,

@@ -53,8 +53,6 @@ pub async fn delete_history_entry(
 }
 
 #[tauri::command]
-pub async fn clear_transfer_history(
-    state: State<'_, AppState>,
-) -> Result<usize, String> {
+pub async fn clear_transfer_history(state: State<'_, AppState>) -> Result<usize, String> {
     state.history_repository.clear_history()
 }

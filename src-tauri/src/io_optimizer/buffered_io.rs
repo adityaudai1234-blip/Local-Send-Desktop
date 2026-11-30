@@ -34,8 +34,13 @@ impl SourceFileSnapshot {
     }
 
     pub fn verify_unchanged(&self, path: &Path) -> Result<(), String> {
-        let meta = std::fs::metadata(path)
-            .map_err(|e| format!("Source file '{}' became inaccessible: {}", path.display(), e))?;
+        let meta = std::fs::metadata(path).map_err(|e| {
+            format!(
+                "Source file '{}' became inaccessible: {}",
+                path.display(),
+                e
+            )
+        })?;
         if meta.len() != self.expected_size {
             return Err(format!(
                 "Source file '{}' changed size mid-transfer ({} -> {} bytes)",
@@ -74,7 +79,10 @@ pub struct DiskSpaceCheckResult {
     pub message: String,
 }
 
-pub fn evaluate_disk_space(available_bytes: Option<u64>, required_bytes: u64) -> DiskSpaceCheckResult {
+pub fn evaluate_disk_space(
+    available_bytes: Option<u64>,
+    required_bytes: u64,
+) -> DiskSpaceCheckResult {
     match available_bytes {
         None => DiskSpaceCheckResult {
             available_bytes: None,
@@ -115,7 +123,10 @@ pub fn query_available_disk_bytes(target_dir: &Path) -> Option<u64> {
     let check_path = if target_dir.exists() {
         target_dir.to_path_buf()
     } else {
-        target_dir.parent().unwrap_or_else(|| Path::new(".")).to_path_buf()
+        target_dir
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf()
     };
 
     #[cfg(unix)]
@@ -178,7 +189,9 @@ impl ChunkBufferPool {
             let pos = guard.iter().position(|b| b.capacity() >= min_capacity);
             match pos {
                 Some(idx) => guard.remove(idx).unwrap(),
-                None => guard.pop_front().unwrap_or_else(|| Vec::with_capacity(min_capacity)),
+                None => guard
+                    .pop_front()
+                    .unwrap_or_else(|| Vec::with_capacity(min_capacity)),
             }
         };
 

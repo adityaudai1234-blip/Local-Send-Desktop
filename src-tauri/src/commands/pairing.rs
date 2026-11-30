@@ -1,7 +1,9 @@
 use tauri::{AppHandle, Emitter, State};
 
 use crate::audit::{SecurityEventType, SecuritySeverity};
-use crate::pairing::{generate_device_auth_credentials, PairingRequest, PairingResponse, PairingSession, QrPayload};
+use crate::pairing::{
+    generate_device_auth_credentials, PairingRequest, PairingResponse, PairingSession, QrPayload,
+};
 use crate::security::{check_pinned_identity, IdentityPinOutcome};
 use crate::services::AppState;
 use crate::trusted_devices::TrustedDevice;
@@ -12,7 +14,9 @@ pub async fn create_pairing_session(
     app_handle: AppHandle,
 ) -> Result<PairingSession, String> {
     if !state.privacy_manager.can_accept_incoming_pairing() {
-        return Err("Incoming pairing is currently disabled in Privacy & Security settings".to_string());
+        return Err(
+            "Incoming pairing is currently disabled in Privacy & Security settings".to_string(),
+        );
     }
 
     let local = state.get_local_device();
@@ -70,7 +74,9 @@ pub async fn submit_pairing_request(
         .unwrap_or_else(|| "127.0.0.1".to_string());
 
     // Check pinned trust status in case peer previously paired with a different public key
-    let existing_peer = state.trusted_devices_manager.get_device_by_id(&qr.device_id)?;
+    let existing_peer = state
+        .trusted_devices_manager
+        .get_device_by_id(&qr.device_id)?;
     let is_revoked = state.security_repo.is_device_revoked(&qr.device_id);
     let pin_outcome = check_pinned_identity(
         &qr.device_id,
@@ -79,7 +85,9 @@ pub async fn submit_pairing_request(
         is_revoked,
         existing_peer.as_ref().map(|d| d.public_key.as_str()),
         existing_peer.as_ref().map(|d| d.fingerprint.as_str()),
-        existing_peer.as_ref().map(|d| d.verification_status.as_str()),
+        existing_peer
+            .as_ref()
+            .map(|d| d.verification_status.as_str()),
     );
 
     let mut identity_warning: Option<String> = None;
@@ -147,7 +155,9 @@ pub async fn accept_pairing_request(
     let request = state.handshake_manager.resolve_request(&request_id, true)?;
 
     // Clear any prior revocation entry when user explicitly approves a fresh pairing
-    let _ = state.security_repo.clear_revoked_device(&request.from_device_id);
+    let _ = state
+        .security_repo
+        .clear_revoked_device(&request.from_device_id);
 
     let auth = generate_device_auth_credentials();
     let now = chrono::Utc::now().timestamp_millis();
@@ -172,7 +182,9 @@ pub async fn accept_pairing_request(
         security_warning: None,
     };
 
-    state.trusted_devices_manager.add_trusted_device(trusted.clone())?;
+    state
+        .trusted_devices_manager
+        .add_trusted_device(trusted.clone())?;
 
     state.security_audit.log_event(
         SecurityEventType::DevicePaired,
@@ -206,7 +218,9 @@ pub async fn reject_pairing_request(
     state: State<'_, AppState>,
     app_handle: AppHandle,
 ) -> Result<PairingResponse, String> {
-    let request = state.handshake_manager.resolve_request(&request_id, false)?;
+    let request = state
+        .handshake_manager
+        .resolve_request(&request_id, false)?;
 
     state.security_audit.log_event(
         SecurityEventType::AuthFailed,

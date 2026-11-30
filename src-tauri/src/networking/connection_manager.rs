@@ -1,14 +1,16 @@
+use chrono::Utc;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use chrono::Utc;
 use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 
 use crate::audit::{SecurityAuditLogger, SecurityEventType, SecurityRepository, SecuritySeverity};
 use crate::models::{LocalDeviceInfo, Platform};
 use crate::networking::connection::{ConnectionState, PeerConnection};
-use crate::networking::heartbeat::{HeartbeatEventPayload, HEARTBEAT_INTERVAL_SECONDS, HEARTBEAT_TIMEOUT_MS};
+use crate::networking::heartbeat::{
+    HeartbeatEventPayload, HEARTBEAT_INTERVAL_SECONDS, HEARTBEAT_TIMEOUT_MS,
+};
 use crate::networking::network_monitor::{NetworkInformation, NetworkStatsTracker};
 use crate::networking::reconnect::{calculate_backoff, MAX_RECONNECT_ATTEMPTS};
 use crate::protocol::messages::{MessageType, ProtocolMessage};
@@ -84,7 +86,10 @@ impl ConnectionManager {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *running = true;
-        let _ = app_handle.emit("network-status-changed", serde_json::json!({ "running": true }));
+        let _ = app_handle.emit(
+            "network-status-changed",
+            serde_json::json!({ "running": true }),
+        );
         Ok(())
     }
 
@@ -105,18 +110,26 @@ impl ConnectionManager {
         drop(conns);
 
         for id in ids {
-            self.secure_sessions
-                .terminate_session(&id, "network service stopped", Some(app_handle));
+            self.secure_sessions.terminate_session(
+                &id,
+                "network service stopped",
+                Some(app_handle),
+            );
         }
 
-        let _ = app_handle.emit("network-status-changed", serde_json::json!({ "running": false }));
+        let _ = app_handle.emit(
+            "network-status-changed",
+            serde_json::json!({ "running": false }),
+        );
         Ok(())
     }
 
     fn check_rate_limit(&self, peer_id: &str) -> Result<(), String> {
         let now = Utc::now().timestamp_millis();
         let mut tracker = self.rate_tracker.lock().unwrap_or_else(|e| e.into_inner());
-        let queue = tracker.entry(peer_id.to_string()).or_insert_with(VecDeque::new);
+        let queue = tracker
+            .entry(peer_id.to_string())
+            .or_insert_with(VecDeque::new);
 
         while let Some(&front) = queue.front() {
             if now - front > RATE_LIMIT_WINDOW_MS {
@@ -252,7 +265,9 @@ impl ConnectionManager {
 
             let active_count = conns
                 .values()
-                .filter(|c| c.state != ConnectionState::Disconnected && c.state != ConnectionState::Failed)
+                .filter(|c| {
+                    c.state != ConnectionState::Disconnected && c.state != ConnectionState::Failed
+                })
                 .count();
             if active_count >= MAX_CONCURRENT_CONNECTIONS {
                 return Err(format!(
@@ -320,7 +335,9 @@ impl ConnectionManager {
                         CipherSuite::ChaCha20Poly1305,
                         Some(&app_handle_clone),
                     );
-                    if let Ok(ephemeral_session) = EncryptedSession::from_key_bytes(&derived.control_tx_key) {
+                    if let Ok(ephemeral_session) =
+                        EncryptedSession::from_key_bytes(&derived.control_tx_key)
+                    {
                         sessions_clone
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
@@ -386,7 +403,11 @@ impl ConnectionManager {
         Ok(conn)
     }
 
-    pub fn disconnect_from_device(&self, device_id: &str, app_handle: &AppHandle) -> Result<bool, String> {
+    pub fn disconnect_from_device(
+        &self,
+        device_id: &str,
+        app_handle: &AppHandle,
+    ) -> Result<bool, String> {
         let mut conns = self.connections.lock().unwrap();
         if let Some(conn) = conns.get_mut(device_id) {
             conn.state = ConnectionState::Disconnected;
@@ -394,8 +415,11 @@ impl ConnectionManager {
             let _ = app_handle.emit("device-disconnected", device_id);
             let _ = app_handle.emit("connection-status-changed", conn.clone());
             self.encrypted_sessions.lock().unwrap().remove(device_id);
-            self.secure_sessions
-                .terminate_session(device_id, "user disconnected", Some(app_handle));
+            self.secure_sessions.terminate_session(
+                device_id,
+                "user disconnected",
+                Some(app_handle),
+            );
             return Ok(true);
         }
         Ok(false)
@@ -431,7 +455,10 @@ impl ConnectionManager {
             .ok_or_else(|| format!("No active connection to device '{}'", recipient_id))?;
 
         if conn.state != ConnectionState::Connected {
-            return Err(format!("Device '{}' is not in Connected state", recipient_id));
+            return Err(format!(
+                "Device '{}' is not in Connected state",
+                recipient_id
+            ));
         }
 
         let message = ProtocolMessage::new(
@@ -542,7 +569,8 @@ impl ConnectionManager {
         let handle_clone = app_handle.clone();
 
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECONDS));
+            let mut interval =
+                tokio::time::interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECONDS));
             loop {
                 interval.tick().await;
 
@@ -567,7 +595,8 @@ impl ConnectionManager {
                             if now - conn.last_heartbeat > HEARTBEAT_TIMEOUT_MS {
                                 conn.state = ConnectionState::Reconnecting;
                                 conn.reconnect_attempts += 1;
-                                let _ = handle_clone.emit("connection-status-changed", conn.clone());
+                                let _ =
+                                    handle_clone.emit("connection-status-changed", conn.clone());
                                 conns_to_reconnect.push((id.clone(), conn.reconnect_attempts));
                             } else {
                                 conns_to_ping.push(id.clone());
@@ -643,7 +672,8 @@ impl ConnectionManager {
                                 conn.state = ConnectionState::Connected;
                                 conn.reconnect_attempts = 0;
                                 conn.last_heartbeat = Utc::now().timestamp_millis();
-                                let _ = handle_inner.emit("connection-status-changed", conn.clone());
+                                let _ =
+                                    handle_inner.emit("connection-status-changed", conn.clone());
                                 let _ = handle_inner.emit("device-connected", conn.clone());
                             }
                         }

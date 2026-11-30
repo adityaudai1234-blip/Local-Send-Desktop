@@ -60,10 +60,7 @@ pub async fn reject_transfer(
 }
 
 #[tauri::command]
-pub async fn pause_transfer(
-    transfer_id: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn pause_transfer(transfer_id: String, state: State<'_, AppState>) -> Result<(), String> {
     state.transfer_manager.pause_transfer(&transfer_id)
 }
 

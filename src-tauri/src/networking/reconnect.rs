@@ -1,5 +1,5 @@
-use std::time::Duration;
 use rand::Rng;
+use std::time::Duration;
 
 pub const MAX_RECONNECT_ATTEMPTS: u32 = 5;
 pub const MAX_BACKOFF_SECONDS: u64 = 30;

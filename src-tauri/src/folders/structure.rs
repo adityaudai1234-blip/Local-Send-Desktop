@@ -14,11 +14,21 @@ pub fn prepare_incoming_path(
     let target_path = download_root.join(&sanitized_rel);
 
     if is_directory {
-        fs::create_dir_all(&target_path)
-            .map_err(|e| format!("Failed to create incoming directory {}: {}", target_path.display(), e))?;
+        fs::create_dir_all(&target_path).map_err(|e| {
+            format!(
+                "Failed to create incoming directory {}: {}",
+                target_path.display(),
+                e
+            )
+        })?;
     } else if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create parent directory for {}: {}", target_path.display(), e))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "Failed to create parent directory for {}: {}",
+                target_path.display(),
+                e
+            )
+        })?;
     }
 
     Ok(target_path)

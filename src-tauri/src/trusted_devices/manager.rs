@@ -19,7 +19,8 @@ impl TrustedDeviceManager {
     }
 
     pub fn new_in_memory() -> Self {
-        let storage = DeviceStorage::new_in_memory().expect("Failed to initialize in-memory storage");
+        let storage =
+            DeviceStorage::new_in_memory().expect("Failed to initialize in-memory storage");
         Self {
             storage: Arc::new(storage),
         }
@@ -78,12 +79,8 @@ impl TrustedDeviceManager {
     }
 
     pub fn flag_identity_change(&self, device_id: &str, details: &str) -> Result<bool, String> {
-        self.storage.update_verification_status(
-            device_id,
-            "identity_changed",
-            Some(details),
-            None,
-        )
+        self.storage
+            .update_verification_status(device_id, "identity_changed", Some(details), None)
     }
 
     pub fn revoke_device(&self, device_id: &str) -> Result<Option<TrustedDevice>, String> {

@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use crate::models::Platform;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

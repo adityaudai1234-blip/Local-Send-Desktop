@@ -1,6 +1,6 @@
+use chrono::Utc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use chrono::Utc;
 
 use crate::networking::connection::{ConnectionState, PeerConnection};
 use crate::performance::metrics::NetworkQualityEvent;
@@ -135,7 +135,11 @@ impl NetworkOptimizer {
         }
     }
 
-    pub fn to_quality_event(&self, assessment: &LinkAssessment, interface_ip: String) -> NetworkQualityEvent {
+    pub fn to_quality_event(
+        &self,
+        assessment: &LinkAssessment,
+        interface_ip: String,
+    ) -> NetworkQualityEvent {
         NetworkQualityEvent {
             quality: assessment.quality.clone(),
             average_latency_ms: assessment.average_latency_ms,

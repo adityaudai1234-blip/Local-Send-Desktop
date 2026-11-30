@@ -142,7 +142,10 @@ impl NotificationManager {
             destination_directory,
         };
 
-        println!("[Desktop Notification][{}][{}] {} - {}", category, level, title, body);
+        println!(
+            "[Desktop Notification][{}][{}] {} - {}",
+            category, level, title, body
+        );
         if let Some(handle) = app {
             // Emit legacy event for existing handlers and Phase 8 standardized event
             let _ = handle.emit("desktop-notification", &event_payload);

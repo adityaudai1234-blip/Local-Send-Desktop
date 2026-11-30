@@ -31,7 +31,11 @@ pub struct AuthProof {
 }
 
 impl AuthChallenge {
-    pub fn new(session_id: String, challenger_device_id: String, ephemeral_x25519_pub_hex: String) -> Self {
+    pub fn new(
+        session_id: String,
+        challenger_device_id: String,
+        ephemeral_x25519_pub_hex: String,
+    ) -> Self {
         let mut nonce = [0u8; 32];
         OsRng.fill_bytes(&mut nonce);
         Self {

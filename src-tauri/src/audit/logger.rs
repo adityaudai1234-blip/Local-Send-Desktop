@@ -23,7 +23,10 @@ impl SecurityAuditLogger {
         let mut out = input.to_string();
 
         // Redact PEM blocks if any ever appeared
-        if out.contains("BEGIN PRIVATE KEY") || out.contains("BEGIN RSA") || out.contains("BEGIN EC") {
+        if out.contains("BEGIN PRIVATE KEY")
+            || out.contains("BEGIN RSA")
+            || out.contains("BEGIN EC")
+        {
             return "[REDACTED CRYPTOGRAPHIC KEY MATERIAL]".to_string();
         }
 
@@ -86,7 +89,10 @@ impl SecurityAuditLogger {
         self.repo.get_audit_events(limit)
     }
 
-    pub fn search_logs(&self, filter: &SecurityEventFilter) -> Result<Vec<SecurityAuditEvent>, String> {
+    pub fn search_logs(
+        &self,
+        filter: &SecurityEventFilter,
+    ) -> Result<Vec<SecurityAuditEvent>, String> {
         self.repo.search_audit_events(filter)
     }
 

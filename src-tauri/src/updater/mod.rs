@@ -163,13 +163,23 @@ pub fn validate_https_endpoint(url: &str) -> Result<(), String> {
     if !trimmed.starts_with("https://") {
         return Err("Update endpoint must use HTTPS to protect release metadata".to_string());
     }
-    let host_part = trimmed.trim_start_matches("https://").split('/').next().unwrap_or("");
-    let host = host_part.split(':').next().unwrap_or("").to_ascii_lowercase();
+    let host_part = trimmed
+        .trim_start_matches("https://")
+        .split('/')
+        .next()
+        .unwrap_or("");
+    let host = host_part
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if host.is_empty() {
         return Err("Update endpoint URL is missing a valid hostname".to_string());
     }
     if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-        return Err("Loopback update hosts are disallowed in production configurations".to_string());
+        return Err(
+            "Loopback update hosts are disallowed in production configurations".to_string(),
+        );
     }
     Ok(())
 }
@@ -213,9 +223,9 @@ pub fn verify_ed25519_update_signature(
         .map_err(|_| "Update signature must be 64 bytes (Ed25519)".to_string())?;
     let signature = Signature::from_bytes(&sig_array);
 
-    verifying_key
-        .verify(payload, &signature)
-        .map_err(|_| "Update signature verification failed — refusing untrusted package".to_string())
+    verifying_key.verify(payload, &signature).map_err(|_| {
+        "Update signature verification failed — refusing untrusted package".to_string()
+    })
 }
 
 pub fn evaluate_manifest_for_current_platform(
@@ -310,7 +320,10 @@ pub fn evaluate_manifest_for_current_platform(
                 downgrade_blocked: false,
                 endpoint_configured: true,
                 checked_at: now,
-                message: format!("No installer artifact published for target '{}'.", target_key),
+                message: format!(
+                    "No installer artifact published for target '{}'.",
+                    target_key
+                ),
             };
         }
     };
@@ -357,7 +370,8 @@ pub fn evaluate_manifest_for_current_platform(
     let canonical_payload = format!("{}|{}|{}", manifest.version, target_key, asset.url);
     let signature_verified = match trusted_pubkey_b64 {
         Some(pk) if !pk.trim().is_empty() => {
-            verify_ed25519_update_signature(pk, canonical_payload.as_bytes(), &asset.signature).is_ok()
+            verify_ed25519_update_signature(pk, canonical_payload.as_bytes(), &asset.signature)
+                .is_ok()
         }
         _ => false,
     };
@@ -410,7 +424,10 @@ pub struct UpdaterManager {
 }
 
 impl UpdaterManager {
-    pub fn new(security_repo: Arc<SecurityRepository>, diagnostics: Arc<DiagnosticsLogger>) -> Self {
+    pub fn new(
+        security_repo: Arc<SecurityRepository>,
+        diagnostics: Arc<DiagnosticsLogger>,
+    ) -> Self {
         let prefs = security_repo
             .get_setting_json(KEY_UPDATE_PREFS)
             .ok()
@@ -430,17 +447,15 @@ impl UpdaterManager {
         self.prefs.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub fn update_preferences(
-        &self,
-        next: UpdatePreferences,
-    ) -> Result<UpdatePreferences, String> {
+    pub fn update_preferences(&self, next: UpdatePreferences) -> Result<UpdatePreferences, String> {
         let clean = next.sanitized();
         if !clean.custom_endpoint.is_empty() {
             validate_https_endpoint(&clean.custom_endpoint)?;
         }
         let json = serde_json::to_string(&clean)
             .map_err(|e| format!("Failed to serialize update settings: {}", e))?;
-        self.security_repo.set_setting_json(KEY_UPDATE_PREFS, &json)?;
+        self.security_repo
+            .set_setting_json(KEY_UPDATE_PREFS, &json)?;
         *self.prefs.lock().unwrap_or_else(|e| e.into_inner()) = clean.clone();
         self.diagnostics.log(
             LogLevel::INFO,

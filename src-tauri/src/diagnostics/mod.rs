@@ -174,13 +174,7 @@ impl DiagnosticsLogger {
         out
     }
 
-    pub fn log(
-        &self,
-        level: LogLevel,
-        component: &str,
-        message: &str,
-        context: Option<&str>,
-    ) {
+    pub fn log(&self, level: LogLevel, component: &str, message: &str, context: Option<&str>) {
         let configured = self.get_level();
         if level > configured {
             return;
@@ -265,16 +259,16 @@ impl DiagnosticsLogger {
         }
     }
 
-    pub fn get_logs(&self, level_filter: Option<LogLevel>, limit: usize) -> Vec<ApplicationLogEntry> {
+    pub fn get_logs(
+        &self,
+        level_filter: Option<LogLevel>,
+        limit: usize,
+    ) -> Vec<ApplicationLogEntry> {
         let buf = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let capped = limit.clamp(1, MAX_LOG_ENTRIES);
         buf.iter()
             .rev()
-            .filter(|entry| {
-                level_filter
-                    .map(|lvl| entry.level <= lvl)
-                    .unwrap_or(true)
-            })
+            .filter(|entry| level_filter.map(|lvl| entry.level <= lvl).unwrap_or(true))
             .take(capped)
             .cloned()
             .collect()
@@ -319,9 +313,8 @@ mod tests {
 
     #[test]
     fn sanitizes_secrets_and_pem_material() {
-        let s1 = DiagnosticsLogger::sanitize_log_text(
-            "Handshake debug private_key=abcdef1234567890",
-        );
+        let s1 =
+            DiagnosticsLogger::sanitize_log_text("Handshake debug private_key=abcdef1234567890");
         assert!(!s1.contains("abcdef1234567890"));
         assert!(s1.contains("[REDACTED]"));
 
@@ -347,7 +340,10 @@ mod tests {
             logger.log(
                 LogLevel::INFO,
                 "transfer",
-                &format!("Chunk verification benchmark sample index {} completed cleanly", i),
+                &format!(
+                    "Chunk verification benchmark sample index {} completed cleanly",
+                    i
+                ),
                 None,
             );
         }

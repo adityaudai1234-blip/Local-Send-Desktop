@@ -4,7 +4,9 @@ use std::sync::Mutex;
 use super::database::{init_database, open_resilient_connection};
 use super::filters::HistoryFilterOptions;
 use super::statistics::{calculate_statistics, TransferStatistics};
-use crate::transfers::metadata::{TransferDirection, TransferFileItem, TransferSession, TransferStatus};
+use crate::transfers::metadata::{
+    TransferDirection, TransferFileItem, TransferSession, TransferStatus,
+};
 use crate::transfers::priority::TransferPriority;
 
 pub struct HistoryRepository {
@@ -22,8 +24,10 @@ impl HistoryRepository {
     }
 
     pub fn new_in_memory() -> Result<Self, String> {
-        let conn = Connection::open_in_memory().map_err(|e| format!("Failed to open in-memory database: {}", e))?;
-        init_database(&conn).map_err(|e| format!("Failed to initialize in-memory database: {}", e))?;
+        let conn = Connection::open_in_memory()
+            .map_err(|e| format!("Failed to open in-memory database: {}", e))?;
+        init_database(&conn)
+            .map_err(|e| format!("Failed to initialize in-memory database: {}", e))?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -54,10 +58,13 @@ impl HistoryRepository {
             TransferStatus::Queued => "queued",
         };
 
-        let root_name = session
-            .root_folder_name
-            .clone()
-            .unwrap_or_else(|| session.files.first().map(|f| f.name.clone()).unwrap_or_else(|| "unnamed_transfer".to_string()));
+        let root_name = session.root_folder_name.clone().unwrap_or_else(|| {
+            session
+                .files
+                .first()
+                .map(|f| f.name.clone())
+                .unwrap_or_else(|| "unnamed_transfer".to_string())
+        });
 
         tx.execute(
             "INSERT INTO transfers (
@@ -145,7 +152,10 @@ impl HistoryRepository {
     }
 
     /// Queries transfer history with filtering, searching, and sorting
-    pub fn query_history(&self, options: &HistoryFilterOptions) -> Result<Vec<TransferSession>, String> {
+    pub fn query_history(
+        &self,
+        options: &HistoryFilterOptions,
+    ) -> Result<Vec<TransferSession>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
         let mut conditions = Vec::new();
@@ -220,7 +230,8 @@ impl HistoryRepository {
 
         let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
 
-        let param_refs: Vec<&dyn rusqlite::ToSql> = query_params.iter().map(|b| b.as_ref()).collect();
+        let param_refs: Vec<&dyn rusqlite::ToSql> =
+            query_params.iter().map(|b| b.as_ref()).collect();
 
         let session_rows = stmt
             .query_map(param_refs.as_slice(), |row| {
@@ -230,7 +241,9 @@ impl HistoryRepository {
                 let sender_name: String = row.get(3)?;
                 let recipient_id: String = row.get(4)?;
                 let recipient_name: String = row.get(5)?;
-                let recipient_ip: String = row.get::<_, Option<String>>(6)?.unwrap_or_else(|| "127.0.0.1".to_string());
+                let recipient_ip: String = row
+                    .get::<_, Option<String>>(6)?
+                    .unwrap_or_else(|| "127.0.0.1".to_string());
                 let total_bytes: i64 = row.get(7)?;
                 let bytes_transferred: i64 = row.get(8)?;
                 let speed_bps: i64 = row.get(9)?;
@@ -344,7 +357,10 @@ impl HistoryRepository {
     }
 
     /// Retrieves complete details for a single transfer session
-    pub fn get_transfer_details(&self, transfer_id: &str) -> Result<Option<TransferSession>, String> {
+    pub fn get_transfer_details(
+        &self,
+        transfer_id: &str,
+    ) -> Result<Option<TransferSession>, String> {
         let options = HistoryFilterOptions {
             direction: None,
             status: None,
@@ -363,7 +379,10 @@ impl HistoryRepository {
     pub fn delete_history_entry(&self, transfer_id: &str) -> Result<bool, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let count = conn
-            .execute("DELETE FROM transfers WHERE transfer_id = ?1", params![transfer_id])
+            .execute(
+                "DELETE FROM transfers WHERE transfer_id = ?1",
+                params![transfer_id],
+            )
             .map_err(|e| e.to_string())?;
         Ok(count > 0)
     }
@@ -435,7 +454,9 @@ mod tests {
         repo.save_session(&sample_session("tx-b", TransferStatus::Failed, 4096))
             .unwrap();
 
-        let all = repo.query_history(&HistoryFilterOptions::default()).unwrap();
+        let all = repo
+            .query_history(&HistoryFilterOptions::default())
+            .unwrap();
         assert_eq!(all.len(), 2);
 
         let filtered = repo
@@ -462,7 +483,12 @@ mod tests {
         let repo = HistoryRepository::new(&db_path.to_string_lossy()).unwrap();
         repo.save_session(&sample_session("tx-rec", TransferStatus::Completed, 100))
             .unwrap();
-        assert_eq!(repo.query_history(&HistoryFilterOptions::default()).unwrap().len(), 1);
+        assert_eq!(
+            repo.query_history(&HistoryFilterOptions::default())
+                .unwrap()
+                .len(),
+            1
+        );
 
         let has_backup = std::fs::read_dir(&dir)
             .unwrap()

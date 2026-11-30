@@ -1,7 +1,7 @@
+use crate::models::Platform;
 use rusqlite::{params, Connection, OptionalExtension, Result as SqlResult};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use crate::models::Platform;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

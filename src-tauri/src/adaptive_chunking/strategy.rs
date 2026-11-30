@@ -115,11 +115,17 @@ impl AdaptiveChunkController {
         }
 
         // Step up smoothly on high-throughput healthy LAN links
-        let desired = if signals.rolling_speed_bps >= 80 * 1024 * 1024 && signals.bytes_remaining > 16 * 1024 * 1024 {
+        let desired = if signals.rolling_speed_bps >= 80 * 1024 * 1024
+            && signals.bytes_remaining > 16 * 1024 * 1024
+        {
             (self.current_chunk_bytes * 2).min(4 * 1024 * 1024)
-        } else if signals.rolling_speed_bps >= 30 * 1024 * 1024 && signals.bytes_remaining > 4 * 1024 * 1024 {
+        } else if signals.rolling_speed_bps >= 30 * 1024 * 1024
+            && signals.bytes_remaining > 4 * 1024 * 1024
+        {
             (self.current_chunk_bytes * 2).min(2 * 1024 * 1024)
-        } else if signals.rolling_speed_bps >= 10 * 1024 * 1024 && signals.bytes_remaining > 2 * 1024 * 1024 {
+        } else if signals.rolling_speed_bps >= 10 * 1024 * 1024
+            && signals.bytes_remaining > 2 * 1024 * 1024
+        {
             (self.current_chunk_bytes * 2).min(1024 * 1024)
         } else if signals.rolling_speed_bps > 0 && signals.rolling_speed_bps < 1024 * 1024 {
             // Very slow Wi-Fi / congested link: smaller chunk keeps progress responsive
@@ -130,9 +136,11 @@ impl AdaptiveChunkController {
 
         let next = Self::clamp_chunk_size(desired, signals.peer_max_chunk_size);
         if next > self.current_chunk_bytes {
-            self.last_adjustment_reason = "Scaled chunk size up on high-throughput stable link".to_string();
+            self.last_adjustment_reason =
+                "Scaled chunk size up on high-throughput stable link".to_string();
         } else if next < self.current_chunk_bytes {
-            self.last_adjustment_reason = "Scaled chunk size down for slower network throughput".to_string();
+            self.last_adjustment_reason =
+                "Scaled chunk size down for slower network throughput".to_string();
         }
         self.current_chunk_bytes = next;
         self.current_chunk_bytes

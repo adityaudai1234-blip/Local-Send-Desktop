@@ -37,11 +37,7 @@ pub fn open_resilient_connection(db_path: &str) -> SqlResult<Connection> {
 
     let p = std::path::Path::new(db_path);
     if p.exists() {
-        let backup = format!(
-            "{}.corrupt.{}.bak",
-            db_path,
-            chrono::Utc::now().timestamp()
-        );
+        let backup = format!("{}.corrupt.{}.bak", db_path, chrono::Utc::now().timestamp());
         let _ = std::fs::rename(p, &backup);
         let _ = std::fs::remove_file(format!("{}-wal", db_path));
         let _ = std::fs::remove_file(format!("{}-shm", db_path));

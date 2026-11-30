@@ -173,7 +173,9 @@ impl SpeedCalculator {
         if self.sample_count < 3 {
             return None;
         }
-        if now.duration_since(self.started_at) < Duration::from_millis(MIN_RELIABLE_ETA_ELAPSED_MS as u64) {
+        if now.duration_since(self.started_at)
+            < Duration::from_millis(MIN_RELIABLE_ETA_ELAPSED_MS as u64)
+        {
             return None;
         }
         self.estimate_eta(remaining_bytes)

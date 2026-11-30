@@ -14,9 +14,7 @@ pub async fn select_files(
 }
 
 #[tauri::command]
-pub async fn get_selected_files(
-    state: State<'_, AppState>,
-) -> Result<Vec<SelectedFile>, String> {
+pub async fn get_selected_files(state: State<'_, AppState>) -> Result<Vec<SelectedFile>, String> {
     Ok(state.transfer_manager.get_selected_files())
 }
 
@@ -29,16 +27,16 @@ pub async fn remove_selected_file(
 }
 
 #[tauri::command]
-pub async fn clear_selected_files(
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn clear_selected_files(state: State<'_, AppState>) -> Result<(), String> {
     state.transfer_manager.clear_selected_files();
     Ok(())
 }
 
 #[tauri::command]
 pub async fn get_download_directory() -> Result<String, String> {
-    Ok(storage::get_download_directory().to_string_lossy().to_string())
+    Ok(storage::get_download_directory()
+        .to_string_lossy()
+        .to_string())
 }
 
 #[tauri::command]
@@ -115,9 +113,7 @@ pub async fn reveal_received_file(path: String) -> Result<bool, String> {
         } else {
             effective.parent().unwrap_or(std::path::Path::new("/"))
         };
-        let _ = std::process::Command::new("xdg-open")
-            .arg(dir)
-            .spawn();
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
     }
     Ok(true)
 }

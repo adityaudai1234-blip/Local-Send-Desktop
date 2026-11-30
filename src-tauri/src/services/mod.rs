@@ -72,7 +72,8 @@ impl AppState {
             Arc::clone(&security_audit),
         ));
         let preferences_manager = Arc::new(PreferencesManager::new(Arc::clone(&security_repo)));
-        let secure_session_manager = Arc::new(SecureSessionManager::new(Arc::clone(&security_audit)));
+        let secure_session_manager =
+            Arc::new(SecureSessionManager::new(Arc::clone(&security_audit)));
         let updater_manager = Arc::new(UpdaterManager::new(
             Arc::clone(&security_repo),
             Arc::clone(&diagnostics),
@@ -158,7 +159,10 @@ impl AppState {
     }
 
     pub fn get_local_device(&self) -> LocalDeviceInfo {
-        self.local_device.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.local_device
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn set_device_name(&self, new_name: String) -> LocalDeviceInfo {

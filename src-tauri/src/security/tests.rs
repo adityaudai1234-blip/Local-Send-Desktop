@@ -17,7 +17,9 @@ mod tests {
         }
     }
 
-    use crate::audit::{SecurityAuditLogger, SecurityEventType, SecurityRepository, SecuritySeverity};
+    use crate::audit::{
+        SecurityAuditLogger, SecurityEventType, SecurityRepository, SecuritySeverity,
+    };
     use crate::filesystem_security::{
         assert_contained_and_no_symlink, resolve_safe_destination, sanitize_untrusted_filename,
         sanitize_untrusted_relative_path,
@@ -85,7 +87,9 @@ mod tests {
         let msg = b"BeamDrop challenge transcript";
 
         let sig = id.sign_payload(msg);
-        assert!(IdentityManager::verify_peer_signature(msg, &sig, &pub_info.public_key_hex).is_ok());
+        assert!(
+            IdentityManager::verify_peer_signature(msg, &sig, &pub_info.public_key_hex).is_ok()
+        );
 
         let mut bad_sig = sig.clone();
         bad_sig[10] ^= 0x55;
@@ -101,7 +105,9 @@ mod tests {
         let mut guard = ReplayProtector::new("sess-1".to_string(), now + 600_000);
 
         // First valid packet
-        assert!(guard.validate_incoming_at("sess-1", "m1", 0, now, now).is_ok());
+        assert!(guard
+            .validate_incoming_at("sess-1", "m1", 0, now, now)
+            .is_ok());
         // Duplicate message_id
         assert_eq!(
             guard.validate_incoming_at("sess-1", "m1", 1, now, now),
@@ -143,7 +149,10 @@ mod tests {
             Some("11:22:33:44"),
             Some("verified"),
         );
-        assert!(matches!(outcome, IdentityPinOutcome::IdentityChanged { .. }));
+        assert!(matches!(
+            outcome,
+            IdentityPinOutcome::IdentityChanged { .. }
+        ));
 
         let revoked = check_pinned_identity(
             "peer-1",
@@ -201,7 +210,11 @@ mod tests {
         let events = audit.get_logs(10).unwrap();
         assert_eq!(events.len(), 1);
         assert!(!events[0].summary.contains("super_secret_seed_value"));
-        assert!(!events[0].details.as_deref().unwrap_or("").contains("should_never_appear"));
+        assert!(!events[0]
+            .details
+            .as_deref()
+            .unwrap_or("")
+            .contains("should_never_appear"));
     }
 
     #[test]

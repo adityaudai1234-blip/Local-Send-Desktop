@@ -79,7 +79,10 @@ impl PairingReplayGuard {
     }
 
     pub fn is_consumed(&self, session_id: &str) -> bool {
-        self.consumed_session_ids.lock().unwrap().contains(session_id)
+        self.consumed_session_ids
+            .lock()
+            .unwrap()
+            .contains(session_id)
     }
 
     pub fn mark_consumed(&self, session_id: &str) {

@@ -1,9 +1,9 @@
-pub mod messages;
 pub mod errors;
-pub mod validator;
+pub mod messages;
 pub mod serializer;
+pub mod validator;
 
-pub use messages::*;
 pub use errors::*;
-pub use validator::*;
+pub use messages::*;
 pub use serializer::*;
+pub use validator::*;

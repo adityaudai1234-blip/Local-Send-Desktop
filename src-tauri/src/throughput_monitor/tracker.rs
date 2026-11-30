@@ -209,7 +209,9 @@ impl ThroughputMonitor {
             .ok()
             .and_then(|g| g.get(&session.transfer_id).cloned());
 
-        let remaining = session.total_bytes.saturating_sub(session.bytes_transferred);
+        let remaining = session
+            .total_bytes
+            .saturating_sub(session.bytes_transferred);
         match rec {
             Some(r) => TransferSpeedDetails {
                 transfer_id: session.transfer_id.clone(),
@@ -404,7 +406,8 @@ impl ThroughputMonitor {
             disk_write_speed_bps: disk_write_bps,
             retry_count: self.retry_count.load(Ordering::Relaxed),
             failed_count: self.failed_count.load(Ordering::Relaxed),
-            current_chunk_size_bytes: self.current_chunk_size_bytes.load(Ordering::Relaxed) as usize,
+            current_chunk_size_bytes: self.current_chunk_size_bytes.load(Ordering::Relaxed)
+                as usize,
             adaptive_chunking_active: adaptive_enabled,
             queue_depth,
             active_buffer_bytes,

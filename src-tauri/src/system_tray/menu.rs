@@ -23,8 +23,13 @@ pub fn build_tray_menu(
     };
 
     let open_item = MenuItem::with_id(app, "tray_open", "Open BeamDrop", true, None::<&str>)?;
-    let net_status_item =
-        MenuItem::with_id(app, "tray_network_status", &network_label, true, None::<&str>)?;
+    let net_status_item = MenuItem::with_id(
+        app,
+        "tray_network_status",
+        &network_label,
+        true,
+        None::<&str>,
+    )?;
     let transfer_status_item =
         MenuItem::with_id(app, "tray_transfers", &transfer_label, true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
@@ -35,8 +40,13 @@ pub fn build_tray_menu(
         MenuItem::with_id(app, "tray_send_folder", "Send Folder", true, None::<&str>)?;
     let devices_item =
         MenuItem::with_id(app, "tray_devices", "Nearby Devices", true, None::<&str>)?;
-    let active_transfers_item =
-        MenuItem::with_id(app, "tray_active_transfers", "Active Transfers", true, None::<&str>)?;
+    let active_transfers_item = MenuItem::with_id(
+        app,
+        "tray_active_transfers",
+        "Active Transfers",
+        true,
+        None::<&str>,
+    )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
 
     let pause_all_item = MenuItem::with_id(

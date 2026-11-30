@@ -1,6 +1,8 @@
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::diagnostics::{ApplicationLogEntry, DiagnosticsExportBundle, DiagnosticsSummary, LogLevel};
+use crate::diagnostics::{
+    ApplicationLogEntry, DiagnosticsExportBundle, DiagnosticsSummary, LogLevel,
+};
 use crate::file_system::preview::{inspect_file_metadata, FilePreviewMetadata};
 use crate::networking::connection::ConnectionState;
 use crate::preferences::{
@@ -63,10 +65,7 @@ pub async fn show_main_window(app: AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub async fn hide_main_window(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+pub async fn hide_main_window(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
     }
@@ -80,10 +79,7 @@ pub async fn hide_main_window(
 }
 
 #[tauri::command]
-pub async fn minimize_to_tray(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+pub async fn minimize_to_tray(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
     }
@@ -144,9 +140,7 @@ pub async fn get_application_status(
 }
 
 #[tauri::command]
-pub async fn get_onboarding_status(
-    state: State<'_, AppState>,
-) -> Result<OnboardingStatus, String> {
+pub async fn get_onboarding_status(state: State<'_, AppState>) -> Result<OnboardingStatus, String> {
     Ok(state.preferences_manager.get_onboarding_status())
 }
 
@@ -164,9 +158,7 @@ pub async fn update_onboarding_status(
 }
 
 #[tauri::command]
-pub async fn reset_onboarding(
-    state: State<'_, AppState>,
-) -> Result<OnboardingStatus, String> {
+pub async fn reset_onboarding(state: State<'_, AppState>) -> Result<OnboardingStatus, String> {
     state.preferences_manager.reset_onboarding()
 }
 
@@ -240,19 +232,14 @@ pub async fn get_application_logs(
 }
 
 #[tauri::command]
-pub async fn set_log_level(
-    level: String,
-    state: State<'_, AppState>,
-) -> Result<String, String> {
+pub async fn set_log_level(level: String, state: State<'_, AppState>) -> Result<String, String> {
     let parsed = LogLevel::from_str_lossy(&level);
     state.diagnostics.set_level(parsed);
     Ok(parsed.as_str().to_string())
 }
 
 #[tauri::command]
-pub async fn clear_application_logs(
-    state: State<'_, AppState>,
-) -> Result<usize, String> {
+pub async fn clear_application_logs(state: State<'_, AppState>) -> Result<usize, String> {
     Ok(state.diagnostics.clear_logs())
 }
 
@@ -268,7 +255,10 @@ pub async fn export_diagnostics_bundle(
         .into_iter()
         .filter(|c| matches!(c.state, ConnectionState::Connected))
         .count();
-    let active_transfers = state.transfer_manager.get_background_transfer_status().active_transfers_count;
+    let active_transfers = state
+        .transfer_manager
+        .get_background_transfer_status()
+        .active_transfers_count;
     let trusted_devices_count = match state.trusted_devices_manager.get_trusted_devices() {
         Ok(devices) => devices.len(),
         Err(err) => {
@@ -318,9 +308,7 @@ pub async fn export_diagnostics_bundle(
 }
 
 #[tauri::command]
-pub async fn get_about_metadata(
-    state: State<'_, AppState>,
-) -> Result<AboutMetadata, String> {
+pub async fn get_about_metadata(state: State<'_, AppState>) -> Result<AboutMetadata, String> {
     let local = state.get_local_device();
     Ok(state
         .updater_manager
@@ -328,9 +316,7 @@ pub async fn get_about_metadata(
 }
 
 #[tauri::command]
-pub async fn get_update_settings(
-    state: State<'_, AppState>,
-) -> Result<UpdatePreferences, String> {
+pub async fn get_update_settings(state: State<'_, AppState>) -> Result<UpdatePreferences, String> {
     Ok(state.updater_manager.get_preferences())
 }
 
@@ -343,9 +329,7 @@ pub async fn update_update_settings(
 }
 
 #[tauri::command]
-pub async fn check_for_updates(
-    state: State<'_, AppState>,
-) -> Result<UpdateCheckResult, String> {
+pub async fn check_for_updates(state: State<'_, AppState>) -> Result<UpdateCheckResult, String> {
     let local = state.get_local_device();
     Ok(state.updater_manager.check_for_updates(&local.version))
 }

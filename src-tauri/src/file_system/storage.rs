@@ -46,7 +46,11 @@ pub fn get_app_data_directory() -> PathBuf {
 
     #[cfg(target_os = "macos")]
     let dir = resolve_home_dir()
-        .map(|h| h.join("Library").join("Application Support").join("com.beamdrop.app"))
+        .map(|h| {
+            h.join("Library")
+                .join("Application Support")
+                .join("com.beamdrop.app")
+        })
         .unwrap_or_else(|| std::env::temp_dir().join("beamdrop-data"));
 
     #[cfg(target_os = "windows")]

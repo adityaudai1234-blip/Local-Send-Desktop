@@ -77,7 +77,10 @@ impl RecoveryManager {
                 for s in sessions {
                     let is_revoked = security_repo
                         .map(|repo| {
-                            let peer_id = if matches!(s.direction, super::metadata::TransferDirection::Incoming) {
+                            let peer_id = if matches!(
+                                s.direction,
+                                super::metadata::TransferDirection::Incoming
+                            ) {
                                 &s.sender_device_id
                             } else {
                                 &s.recipient_device_id
@@ -94,11 +97,15 @@ impl RecoveryManager {
             }
             Err(err) => {
                 for s in sessions {
-                    let is_incoming = matches!(s.direction, super::metadata::TransferDirection::Incoming);
+                    let is_incoming =
+                        matches!(s.direction, super::metadata::TransferDirection::Incoming);
                     let (peer_id, peer_name) = if is_incoming {
                         (s.sender_device_id.clone(), s.sender_device_name.clone())
                     } else {
-                        (s.recipient_device_id.clone(), s.recipient_device_name.clone())
+                        (
+                            s.recipient_device_id.clone(),
+                            s.recipient_device_name.clone(),
+                        )
                     };
                     let root_name = s.root_folder_name.clone().unwrap_or_else(|| {
                         s.files
@@ -152,7 +159,10 @@ impl RecoveryManager {
         trusted_devices: &[crate::trusted_devices::storage::TrustedDevice],
         is_revoked: bool,
     ) -> (RecoverableTransferInfo, usize) {
-        let is_incoming = matches!(session.direction, super::metadata::TransferDirection::Incoming);
+        let is_incoming = matches!(
+            session.direction,
+            super::metadata::TransferDirection::Incoming
+        );
         let peer_id = if is_incoming {
             session.sender_device_id.clone()
         } else {
@@ -205,16 +215,13 @@ impl RecoveryManager {
             cleaned_parts = Self::remove_corrupted_parts(download_dir, &session.transfer_id);
         }
 
-        let root_name = session
-            .root_folder_name
-            .clone()
-            .unwrap_or_else(|| {
-                session
-                    .files
-                    .first()
-                    .map(|f| f.name.clone())
-                    .unwrap_or_else(|| "Transfer".to_string())
-            });
+        let root_name = session.root_folder_name.clone().unwrap_or_else(|| {
+            session
+                .files
+                .first()
+                .map(|f| f.name.clone())
+                .unwrap_or_else(|| "Transfer".to_string())
+        });
 
         let (can_resume, reason) = if is_revoked {
             (
@@ -254,8 +261,7 @@ impl RecoveryManager {
         } else {
             (
                 true,
-                "Peer trust, key pinning, and partial data validated for safe recovery"
-                    .to_string(),
+                "Peer trust, key pinning, and partial data validated for safe recovery".to_string(),
             )
         };
 
@@ -321,7 +327,10 @@ impl RecoveryManager {
             return (
                 true,
                 false,
-                Some("Partial .part file exceeded declared transfer size and was discarded".to_string()),
+                Some(
+                    "Partial .part file exceeded declared transfer size and was discarded"
+                        .to_string(),
+                ),
             );
         }
 

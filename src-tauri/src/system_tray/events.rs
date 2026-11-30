@@ -44,7 +44,10 @@ pub fn handle_tray_menu_event(app: &AppHandle, id: &str) {
         "tray_send_folder" => {
             focus_main_window(app);
             let _ = app.emit("navigate-tab", "dashboard");
-            let _ = app.emit("tray_action", serde_json::json!({ "action": "send_folder" }));
+            let _ = app.emit(
+                "tray_action",
+                serde_json::json!({ "action": "send_folder" }),
+            );
         }
         "tray_pause_all" => {
             let state = app.state::<AppState>();

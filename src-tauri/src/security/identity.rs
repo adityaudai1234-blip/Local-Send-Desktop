@@ -80,7 +80,10 @@ impl IdentityManager {
             }
             if existing_meta.is_some() {
                 // Fresh seed created -> increment version & timestamp
-                key_version = existing_meta.as_ref().map(|m| m.key_version + 1).unwrap_or(1);
+                key_version = existing_meta
+                    .as_ref()
+                    .map(|m| m.key_version + 1)
+                    .unwrap_or(1);
                 rotated_at = Some(Utc::now().timestamp_millis());
             } else {
                 created_at = Utc::now().timestamp_millis();

@@ -23,7 +23,10 @@ impl BackgroundTransferCoordinator {
         self.minimized_to_tray.load(Ordering::SeqCst)
     }
 
-    pub fn build_status(&self, sessions: &HashMap<String, TransferSession>) -> BackgroundTransferStatus {
+    pub fn build_status(
+        &self,
+        sessions: &HashMap<String, TransferSession>,
+    ) -> BackgroundTransferStatus {
         let mut active_count = 0;
         let mut paused_count = 0;
         let mut total_speed = 0u64;
@@ -38,10 +41,12 @@ impl BackgroundTransferCoordinator {
                 | TransferStatus::Queued => {
                     active_count += 1;
                     total_speed += s.speed_bytes_per_sec;
-                    let label = s
-                        .root_folder_name
-                        .clone()
-                        .unwrap_or_else(|| s.files.first().map(|f| f.name.clone()).unwrap_or_else(|| "Transfer".to_string()));
+                    let label = s.root_folder_name.clone().unwrap_or_else(|| {
+                        s.files
+                            .first()
+                            .map(|f| f.name.clone())
+                            .unwrap_or_else(|| "Transfer".to_string())
+                    });
                     active_names.push(label);
                 }
                 TransferStatus::Paused => {

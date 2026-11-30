@@ -1,6 +1,6 @@
 use aes_gcm::{
     aead::{Aead, KeyInit},
-    Aes256Gcm, Nonce
+    Aes256Gcm, Nonce,
 };
 use rand::rngs::OsRng;
 use rand::RngCore;
@@ -23,8 +23,8 @@ impl EncryptedSession {
         hasher.update(shared_secret.as_bytes());
         let key_bytes = hasher.finalize();
 
-        let cipher = Aes256Gcm::new_from_slice(&key_bytes)
-            .expect("Valid 32-byte key for AES-256-GCM");
+        let cipher =
+            Aes256Gcm::new_from_slice(&key_bytes).expect("Valid 32-byte key for AES-256-GCM");
 
         Self { cipher }
     }
@@ -34,7 +34,8 @@ impl EncryptedSession {
         OsRng.fill_bytes(&mut nonce_bytes);
         let nonce = Nonce::from_slice(&nonce_bytes);
 
-        let ciphertext = self.cipher
+        let ciphertext = self
+            .cipher
             .encrypt(nonce, plaintext)
             .map_err(|e| format!("Encryption failure: {}", e))?;
 

@@ -1,6 +1,6 @@
-use tauri::{AppHandle, State};
 use crate::networking::network_monitor::{NetworkInformation, NetworkStatistics};
 use crate::services::AppState;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub async fn start_network_service(

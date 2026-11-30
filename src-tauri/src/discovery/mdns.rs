@@ -1,12 +1,14 @@
+use chrono::Utc;
+use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use chrono::Utc;
-use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use tauri::{AppHandle, Emitter};
 
-use crate::models::{DeviceStatus, DeviceType, DiscoveredDevice, DiscoveryState, LocalDeviceInfo, Platform};
+use crate::models::{
+    DeviceStatus, DeviceType, DiscoveredDevice, DiscoveryState, LocalDeviceInfo, Platform,
+};
 
 pub const SERVICE_TYPE: &str = "_beamdrop._tcp.local.";
 pub const PROTOCOL_VERSION: &str = "1.0";
@@ -37,7 +39,13 @@ impl MdnsDiscoveryManager {
             .name
             .trim()
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '-'
+                }
+            })
             .take(24)
             .collect();
         let base = if clean_name.is_empty() {
@@ -45,11 +53,22 @@ impl MdnsDiscoveryManager {
         } else {
             clean_name
         };
-        format!("{}-{}", base, if short_id.is_empty() { "node".to_string() } else { short_id })
+        format!(
+            "{}-{}",
+            base,
+            if short_id.is_empty() {
+                "node".to_string()
+            } else {
+                short_id
+            }
+        )
     }
 
     pub fn get_discovered_devices(&self) -> Vec<DiscoveredDevice> {
-        let map = self.discovered_devices.lock().unwrap_or_else(|e| e.into_inner());
+        let map = self
+            .discovered_devices
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         map.values().cloned().collect()
     }
 
@@ -62,7 +81,8 @@ impl MdnsDiscoveryManager {
             return Ok(self.current_state(local_device));
         }
 
-        let daemon = ServiceDaemon::new().map_err(|e| format!("Failed to create mDNS daemon: {}", e))?;
+        let daemon =
+            ServiceDaemon::new().map_err(|e| format!("Failed to create mDNS daemon: {}", e))?;
 
         let instance_name = Self::safe_instance_name(local_device);
         let host_name = format!("{}.local.", instance_name);
@@ -141,14 +161,12 @@ impl MdnsDiscoveryManager {
                             continue;
                         }
 
-                        let name = prop_str("alias")
-                            .unwrap_or_else(|| info.get_fullname().to_string());
-                        let model = prop_str("model")
-                            .unwrap_or_else(|| "Unknown Device".to_string());
-                        let proto = prop_str("proto")
-                            .unwrap_or_else(|| "1.0".to_string());
-                        let ver = prop_str("version")
-                            .unwrap_or_else(|| "1.0.0".to_string());
+                        let name =
+                            prop_str("alias").unwrap_or_else(|| info.get_fullname().to_string());
+                        let model =
+                            prop_str("model").unwrap_or_else(|| "Unknown Device".to_string());
+                        let proto = prop_str("proto").unwrap_or_else(|| "1.0".to_string());
+                        let ver = prop_str("version").unwrap_or_else(|| "1.0.0".to_string());
 
                         let platform: Platform = prop_str("platform")
                             .and_then(|s| serde_json::from_value(serde_json::Value::String(s)).ok())
@@ -255,7 +273,11 @@ impl MdnsDiscoveryManager {
         Ok(state)
     }
 
-    pub fn stop(&mut self, app_handle: &AppHandle, local_device: &LocalDeviceInfo) -> Result<DiscoveryState, String> {
+    pub fn stop(
+        &mut self,
+        app_handle: &AppHandle,
+        local_device: &LocalDeviceInfo,
+    ) -> Result<DiscoveryState, String> {
         if let Some(flag) = self.stop_signal.take() {
             flag.store(true, Ordering::SeqCst);
         }
@@ -274,7 +296,11 @@ impl MdnsDiscoveryManager {
         Ok(state)
     }
 
-    pub fn refresh(&mut self, app_handle: &AppHandle, local_device: &LocalDeviceInfo) -> Result<DiscoveryState, String> {
+    pub fn refresh(
+        &mut self,
+        app_handle: &AppHandle,
+        local_device: &LocalDeviceInfo,
+    ) -> Result<DiscoveryState, String> {
         if self.is_active {
             if let Some(ref daemon) = self.daemon {
                 let _ = daemon.browse(SERVICE_TYPE);
@@ -287,7 +313,11 @@ impl MdnsDiscoveryManager {
     }
 
     pub fn current_state(&self, local_device: &LocalDeviceInfo) -> DiscoveryState {
-        let count = self.discovered_devices.lock().unwrap_or_else(|e| e.into_inner()).len();
+        let count = self
+            .discovered_devices
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len();
         DiscoveryState {
             is_active: self.is_active,
             service_type: SERVICE_TYPE.to_string(),

@@ -15,8 +15,8 @@ use crate::filesystem_security::{
     safe_part_file_path, sanitize_untrusted_filename, secure_finalize_part_file,
 };
 use crate::io_optimizer::{
-    check_available_disk_space, checked_next_offset, ChunkBufferPool,
-    BATCHED_FLUSH_INTERVAL_BYTES, WRITE_BUFFER_CAPACITY,
+    check_available_disk_space, checked_next_offset, ChunkBufferPool, BATCHED_FLUSH_INTERVAL_BYTES,
+    WRITE_BUFFER_CAPACITY,
 };
 use crate::throughput_monitor::ThroughputMonitor;
 
@@ -39,7 +39,10 @@ pub struct FileReceiver {
 }
 
 impl FileReceiver {
-    pub fn new(buffer_pool: Arc<ChunkBufferPool>, throughput_monitor: Arc<ThroughputMonitor>) -> Self {
+    pub fn new(
+        buffer_pool: Arc<ChunkBufferPool>,
+        throughput_monitor: Arc<ThroughputMonitor>,
+    ) -> Self {
         Self {
             active_files: Arc::new(Mutex::new(HashMap::new())),
             buffer_pool,
@@ -156,7 +159,9 @@ impl FileReceiver {
 
         active.stream_hasher.update(chunk_data);
         active.bytes_written = next_total;
-        active.unflushed_bytes = active.unflushed_bytes.saturating_add(chunk_data.len() as u64);
+        active.unflushed_bytes = active
+            .unflushed_bytes
+            .saturating_add(chunk_data.len() as u64);
 
         if active.unflushed_bytes >= BATCHED_FLUSH_INTERVAL_BYTES {
             active
@@ -194,7 +199,10 @@ impl FileReceiver {
             drop(active.writer);
             cleanup_part_file(&active.part_path);
             self.buffer_pool.decrement_file_handles();
-            return Err(format!("Failed to flush part file before verification: {}", e));
+            return Err(format!(
+                "Failed to flush part file before verification: {}",
+                e
+            ));
         }
 
         let inner_file = active.writer.into_inner();
@@ -219,7 +227,11 @@ impl FileReceiver {
             ));
         }
 
-        secure_finalize_part_file(&active.download_root, &active.part_path, &active.target_path)?;
+        secure_finalize_part_file(
+            &active.download_root,
+            &active.part_path,
+            &active.target_path,
+        )?;
 
         Ok(active.target_path)
     }
@@ -315,7 +327,10 @@ mod tests {
             .await
             .unwrap();
         // Extra byte into a 0-byte file must fail
-        assert!(receiver.write_chunk(&empty_item.file_id, 0, b"x").await.is_err());
+        assert!(receiver
+            .write_chunk(&empty_item.file_id, 0, b"x")
+            .await
+            .is_err());
         let finalized_empty = receiver
             .finalize_file_reception(&empty_item.file_id, &empty_hash)
             .await
@@ -399,7 +414,10 @@ mod tests {
 
         // Confirm 64-bit multi-GB arithmetic does not overflow at > 4 GB boundaries
         let four_gb = 4u64 * 1024 * 1024 * 1024 + 512;
-        assert_eq!(checked_next_offset(four_gb, 65536).unwrap(), four_gb + 65536);
+        assert_eq!(
+            checked_next_offset(four_gb, 65536).unwrap(),
+            four_gb + 65536
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

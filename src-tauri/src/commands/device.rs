@@ -21,7 +21,10 @@ pub async fn update_device_name(
     let updated = state.set_device_name(new_name);
 
     // If discovery is active, restart or re-advertise with new name
-    let mut manager = state.discovery_manager.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manager = state
+        .discovery_manager
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let current_state = manager.current_state(&updated);
     if current_state.is_active {
         let _ = manager.stop(&app_handle, &updated);
@@ -37,7 +40,10 @@ pub async fn start_device_discovery(
     app_handle: AppHandle,
 ) -> Result<DiscoveryState, String> {
     let local = state.get_local_device();
-    let mut manager = state.discovery_manager.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manager = state
+        .discovery_manager
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     manager.start(app_handle, &local)
 }
 
@@ -47,7 +53,10 @@ pub async fn stop_device_discovery(
     app_handle: AppHandle,
 ) -> Result<DiscoveryState, String> {
     let local = state.get_local_device();
-    let mut manager = state.discovery_manager.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manager = state
+        .discovery_manager
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     manager.stop(&app_handle, &local)
 }
 
@@ -55,7 +64,10 @@ pub async fn stop_device_discovery(
 pub async fn get_discovered_devices(
     state: State<'_, AppState>,
 ) -> Result<Vec<DiscoveredDevice>, String> {
-    let manager = state.discovery_manager.lock().unwrap_or_else(|e| e.into_inner());
+    let manager = state
+        .discovery_manager
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     Ok(manager.get_discovered_devices())
 }
 
@@ -65,6 +77,9 @@ pub async fn refresh_devices(
     app_handle: AppHandle,
 ) -> Result<DiscoveryState, String> {
     let local = state.get_local_device();
-    let mut manager = state.discovery_manager.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manager = state
+        .discovery_manager
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     manager.refresh(&app_handle, &local)
 }

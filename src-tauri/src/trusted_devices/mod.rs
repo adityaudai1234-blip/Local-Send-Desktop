@@ -1,5 +1,5 @@
-pub mod storage;
 pub mod manager;
+pub mod storage;
 
-pub use storage::*;
 pub use manager::*;
+pub use storage::*;

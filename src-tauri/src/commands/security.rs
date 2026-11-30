@@ -348,7 +348,13 @@ pub async fn run_security_self_test(
     // 3. AEAD ChaCha20-Poly1305 encryption & tamper rejection
     let key = [7u8; 32];
     let nonce = build_deterministic_nonce(*b"TEST", 1);
-    let aead_ok = match encrypt_aead(CipherSuite::ChaCha20Poly1305, &key, &nonce, b"secret", b"aad") {
+    let aead_ok = match encrypt_aead(
+        CipherSuite::ChaCha20Poly1305,
+        &key,
+        &nonce,
+        b"secret",
+        b"aad",
+    ) {
         Ok(mut ct) => {
             let dec_ok = decrypt_aead(CipherSuite::ChaCha20Poly1305, &key, &nonce, &ct, b"aad")
                 .map(|p| p == b"secret")
@@ -370,9 +376,15 @@ pub async fn run_security_self_test(
     // 4. Replay protection check
     let now = Utc::now().timestamp_millis();
     let mut rp = ReplayProtector::new("rp-self".to_string(), now + 60_000);
-    let rp_ok = rp.validate_incoming_at("rp-self", "id-1", 0, now, now).is_ok()
-        && rp.validate_incoming_at("rp-self", "id-1", 1, now, now).is_err()
-        && rp.validate_incoming_at("rp-self", "id-2", 0, now, now).is_err();
+    let rp_ok = rp
+        .validate_incoming_at("rp-self", "id-1", 0, now, now)
+        .is_ok()
+        && rp
+            .validate_incoming_at("rp-self", "id-1", 1, now, now)
+            .is_err()
+        && rp
+            .validate_incoming_at("rp-self", "id-2", 0, now, now)
+            .is_err();
     checks.push(SecuritySelfTestCheck {
         id: "replay_guard".to_string(),
         name: "Anti-Replay (Nonce, Sequence & Clock Skew)".to_string(),

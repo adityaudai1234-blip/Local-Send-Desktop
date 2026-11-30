@@ -111,11 +111,8 @@ impl HandshakeManager {
             return Err("Session ID mismatch or invalid pairing token".to_string());
         }
 
-        let verification_code = generate_verification_code(
-            session_id,
-            &from_public_key,
-            &session.public_key,
-        );
+        let verification_code =
+            generate_verification_code(session_id, &from_public_key, &session.public_key);
 
         let request = PairingRequest {
             request_id: Uuid::new_v4().to_string(),
@@ -146,7 +143,11 @@ impl HandshakeManager {
         reqs.values().cloned().collect()
     }
 
-    pub fn resolve_request(&self, request_id: &str, accept: bool) -> Result<PairingRequest, String> {
+    pub fn resolve_request(
+        &self,
+        request_id: &str,
+        accept: bool,
+    ) -> Result<PairingRequest, String> {
         let mut reqs = self.pending_requests.lock().unwrap();
         let mut request = reqs
             .remove(request_id)

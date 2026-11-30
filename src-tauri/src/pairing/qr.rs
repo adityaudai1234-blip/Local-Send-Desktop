@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use crate::pairing::session::PairingSession;
+use serde::{Deserialize, Serialize};
 
 pub const QR_PROTOCOL_ID: &str = "beamdrop-pairing";
 pub const QR_PROTOCOL_VERSION: &str = "1.0";
@@ -46,7 +46,10 @@ impl QrPayload {
             .map_err(|e| format!("Invalid QR code JSON structure: {}", e))?;
 
         if payload.protocol != QR_PROTOCOL_ID {
-            return Err(format!("Unsupported pairing protocol: '{}'", payload.protocol));
+            return Err(format!(
+                "Unsupported pairing protocol: '{}'",
+                payload.protocol
+            ));
         }
 
         if payload.device_id.is_empty() {
@@ -59,7 +62,10 @@ impl QrPayload {
 
         let now = chrono::Utc::now().timestamp_millis();
         if now >= payload.expires_at {
-            return Err("This pairing QR code has expired. Please ask the device owner to regenerate it.".to_string());
+            return Err(
+                "This pairing QR code has expired. Please ask the device owner to regenerate it."
+                    .to_string(),
+            );
         }
 
         Ok(payload)

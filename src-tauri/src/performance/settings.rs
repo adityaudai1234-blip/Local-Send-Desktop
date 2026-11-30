@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
 use crate::audit::SecurityRepository;
 use crate::transfers::priority::TransferPriority;
+use serde::{Deserialize, Serialize};
 
 pub const SETTINGS_STORAGE_KEY: &str = "transfer_optimization_settings_v1";
 

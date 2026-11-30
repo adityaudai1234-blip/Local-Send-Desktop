@@ -67,7 +67,10 @@ impl SecureKeyStore {
         res
     }
 
-    pub fn probe_status(using_ephemeral_fallback: bool, last_error: Option<&str>) -> SecureStorageStatus {
+    pub fn probe_status(
+        using_ephemeral_fallback: bool,
+        last_error: Option<&str>,
+    ) -> SecureStorageStatus {
         if !using_ephemeral_fallback {
             SecureStorageStatus {
                 available: true,

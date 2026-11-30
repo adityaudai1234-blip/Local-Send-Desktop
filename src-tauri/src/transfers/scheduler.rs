@@ -103,7 +103,10 @@ impl TransferScheduler {
                             | TransferStatus::Connecting
                             | TransferStatus::WaitingForApproval
                     ) {
-                        return Err("An identical transfer to this device is already queued or active".to_string());
+                        return Err(
+                            "An identical transfer to this device is already queued or active"
+                                .to_string(),
+                        );
                     }
                 }
             }
@@ -162,7 +165,10 @@ impl TransferScheduler {
     }
 
     /// Explicitly optimizes queue ordering with anti-starvation aging & small-file fast lane.
-    pub fn optimize_queue(&self, active_sessions: &HashMap<String, TransferSession>) -> Vec<QueuedTransferInfo> {
+    pub fn optimize_queue(
+        &self,
+        active_sessions: &HashMap<String, TransferSession>,
+    ) -> Vec<QueuedTransferInfo> {
         if let Ok(mut lock) = self.entries.lock() {
             for entry in lock.iter_mut() {
                 if let Some(s) = active_sessions.get(&entry.transfer_id) {
@@ -189,7 +195,10 @@ impl TransferScheduler {
         self.entries.lock().map(|l| l.len()).unwrap_or(0)
     }
 
-    pub fn get_queue_snapshot(&self, active_sessions: &HashMap<String, TransferSession>) -> Vec<QueuedTransferInfo> {
+    pub fn get_queue_snapshot(
+        &self,
+        active_sessions: &HashMap<String, TransferSession>,
+    ) -> Vec<QueuedTransferInfo> {
         let lock = match self.entries.lock() {
             Ok(l) => l,
             Err(_) => return Vec::new(),
@@ -198,15 +207,12 @@ impl TransferScheduler {
         let mut list = Vec::new();
         for (idx, entry) in lock.iter().enumerate() {
             if let Some(s) = active_sessions.get(&entry.transfer_id) {
-                let root_name = s
-                    .root_folder_name
-                    .clone()
-                    .unwrap_or_else(|| {
-                        s.files
-                            .first()
-                            .map(|f| f.name.clone())
-                            .unwrap_or_else(|| "Transfer".to_string())
-                    });
+                let root_name = s.root_folder_name.clone().unwrap_or_else(|| {
+                    s.files
+                        .first()
+                        .map(|f| f.name.clone())
+                        .unwrap_or_else(|| "Transfer".to_string())
+                });
 
                 list.push(QueuedTransferInfo {
                     transfer_id: s.transfer_id.clone(),
@@ -243,10 +249,15 @@ impl TransferScheduler {
 
         for item in &snapshot {
             match item.status {
-                TransferStatus::Transferring | TransferStatus::Preparing | TransferStatus::Connecting | TransferStatus::Verifying => {
+                TransferStatus::Transferring
+                | TransferStatus::Preparing
+                | TransferStatus::Connecting
+                | TransferStatus::Verifying => {
                     active_count += 1;
                 }
-                TransferStatus::Queued | TransferStatus::WaitingForApproval | TransferStatus::Paused => {
+                TransferStatus::Queued
+                | TransferStatus::WaitingForApproval
+                | TransferStatus::Paused => {
                     waiting_count += 1;
                 }
                 _ => {}
@@ -256,7 +267,8 @@ impl TransferScheduler {
                 TransferPriority::Normal => normal_priority_count += 1,
                 TransferPriority::Low => low_priority_count += 1,
             }
-            total_queued_bytes = total_queued_bytes.saturating_add(item.total_bytes.saturating_sub(item.bytes_transferred));
+            total_queued_bytes = total_queued_bytes
+                .saturating_add(item.total_bytes.saturating_sub(item.bytes_transferred));
         }
 
         TransferQueueMetrics {
@@ -283,11 +295,12 @@ impl TransferScheduler {
         let wait_ms = (now_ms - entry.enqueued_at).max(0);
         let aging_steps = wait_ms / AGING_STEP_MS;
         let aging_bonus = (aging_steps * AGING_WEIGHT_PER_STEP).min(MAX_AGING_BONUS);
-        let small_bonus = if entry.total_bytes > 0 && entry.total_bytes <= SMALL_TRANSFER_FAST_LANE_BYTES {
-            40
-        } else {
-            0
-        };
+        let small_bonus =
+            if entry.total_bytes > 0 && entry.total_bytes <= SMALL_TRANSFER_FAST_LANE_BYTES {
+                40
+            } else {
+                0
+            };
         (base_weight + aging_bonus + small_bonus, aging_bonus >= 100)
     }
 

@@ -54,10 +54,7 @@ pub fn sanitize_untrusted_filename(raw: &str) -> Result<String, String> {
     let trimmed = cleaned
         .trim()
         .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
-    if trimmed.is_empty()
-        || trimmed == "."
-        || trimmed == ".."
-        || trimmed.chars().all(|c| c == '.')
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." || trimmed.chars().all(|c| c == '.')
     {
         return Err("Filename resolves to empty or traversal token".to_string());
     }
@@ -176,11 +173,23 @@ mod tests {
 
     #[test]
     fn accepts_legitimate_and_unicode_filenames_while_blocking_traversal() {
-        assert_eq!(sanitize_untrusted_filename("console.txt").unwrap(), "console.txt");
-        assert_eq!(sanitize_untrusted_filename("null_check.log").unwrap(), "null_check.log");
-        assert_eq!(sanitize_untrusted_filename("com10.txt").unwrap(), "com10.txt");
+        assert_eq!(
+            sanitize_untrusted_filename("console.txt").unwrap(),
+            "console.txt"
+        );
+        assert_eq!(
+            sanitize_untrusted_filename("null_check.log").unwrap(),
+            "null_check.log"
+        );
+        assert_eq!(
+            sanitize_untrusted_filename("com10.txt").unwrap(),
+            "com10.txt"
+        );
         assert_eq!(sanitize_untrusted_filename("lpt0.log").unwrap(), "lpt0.log");
-        assert_eq!(sanitize_untrusted_filename(".gitignore").unwrap(), ".gitignore");
+        assert_eq!(
+            sanitize_untrusted_filename(".gitignore").unwrap(),
+            ".gitignore"
+        );
         assert_eq!(
             sanitize_untrusted_filename("東京_写真_2026.png").unwrap(),
             "東京_写真_2026.png"

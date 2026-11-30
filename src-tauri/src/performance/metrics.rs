@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
-use crate::transfers::recovery::RecoverableTransferInfo;
 use crate::transfers::metadata::TransferStatus;
+use crate::transfers::recovery::RecoverableTransferInfo;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

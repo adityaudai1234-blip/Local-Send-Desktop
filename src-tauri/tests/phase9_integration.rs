@@ -1,24 +1,26 @@
 use beamdrop_lib::audit::{SecurityAuditLogger, SecurityRepository};
 use beamdrop_lib::diagnostics::{DiagnosticsLogger, LogLevel};
-use beamdrop_lib::file_system::storage::{expand_tilde_path, resolve_home_dir, set_download_directory};
+use beamdrop_lib::file_system::storage::{
+    expand_tilde_path, resolve_home_dir, set_download_directory,
+};
 use beamdrop_lib::filesystem_security::{
     resolve_safe_destination, sanitize_untrusted_filename, sanitize_untrusted_relative_path,
 };
 use beamdrop_lib::history::filters::HistoryFilterOptions;
 use beamdrop_lib::history::repository::HistoryRepository;
+use beamdrop_lib::io_optimizer::{checked_next_offset, ChunkBufferPool};
 use beamdrop_lib::models::{DeviceType, LocalDeviceInfo, Platform};
 use beamdrop_lib::pairing::{HandshakeManager, PairingSession};
 use beamdrop_lib::security::{
     check_pinned_identity, CipherSuite, EphemeralKeyExchange, IdentityManager, IdentityPinOutcome,
     KeyManager, PairingReplayGuard, ReplayProtector, SecureSessionManager,
 };
+use beamdrop_lib::throughput_monitor::ThroughputMonitor;
 use beamdrop_lib::transfers::metadata::{
     TransferDirection, TransferFileItem, TransferSession, TransferStatus,
 };
 use beamdrop_lib::transfers::priority::TransferPriority;
 use beamdrop_lib::transfers::receiver::FileReceiver;
-use beamdrop_lib::io_optimizer::{checked_next_offset, ChunkBufferPool};
-use beamdrop_lib::throughput_monitor::ThroughputMonitor;
 use chrono::Utc;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -91,7 +93,10 @@ fn pairing_session_prevents_replay_and_verifies_key_pinning() {
         Some("11:22:33:44"),
         Some("verified"),
     );
-    assert!(matches!(pin_changed, IdentityPinOutcome::IdentityChanged { .. }));
+    assert!(matches!(
+        pin_changed,
+        IdentityPinOutcome::IdentityChanged { .. }
+    ));
 }
 
 #[test]
@@ -157,10 +162,18 @@ fn encrypted_channel_enforces_aead_confidentiality_and_replay_window() {
     // Monotonic sequence & duplicate messageId anti-replay checks
     let now = Utc::now().timestamp_millis();
     let mut win = ReplayProtector::new("sess-test-1".to_string(), now + 60_000);
-    assert!(win.validate_incoming_at("sess-test-1", "msg-1", 1, now, now).is_ok());
-    assert!(win.validate_incoming_at("sess-test-1", "msg-2", 2, now, now).is_ok());
-    assert!(win.validate_incoming_at("sess-test-1", "msg-3", 2, now, now).is_err());
-    assert!(win.validate_incoming_at("sess-test-1", "msg-1", 3, now, now).is_err());
+    assert!(win
+        .validate_incoming_at("sess-test-1", "msg-1", 1, now, now)
+        .is_ok());
+    assert!(win
+        .validate_incoming_at("sess-test-1", "msg-2", 2, now, now)
+        .is_ok());
+    assert!(win
+        .validate_incoming_at("sess-test-1", "msg-3", 2, now, now)
+        .is_err());
+    assert!(win
+        .validate_incoming_at("sess-test-1", "msg-1", 3, now, now)
+        .is_err());
 }
 
 #[test]
@@ -177,22 +190,8 @@ fn filesystem_security_blocks_traversal_reserved_names_and_symlink_escapes() {
     assert!(sanitize_untrusted_filename("bad\0name.txt").is_err());
     assert!(sanitize_untrusted_filename("bad\nname.txt").is_err());
     for reserved in [
-        "CON",
-        "con",
-        "Con",
-        "CON.txt",
-        "CON .txt",
-        "CON.",
-        "NUL",
-        "NUL.log",
-        "PRN",
-        "AUX",
-        "COM1",
-        "COM9",
-        "LPT1",
-        "LPT9",
-        "COM1.txt",
-        "LPT9.log",
+        "CON", "con", "Con", "CON.txt", "CON .txt", "CON.", "NUL", "NUL.log", "PRN", "AUX", "COM1",
+        "COM9", "LPT1", "LPT9", "COM1.txt", "LPT9.log",
     ] {
         assert!(
             sanitize_untrusted_filename(reserved).is_err(),
@@ -203,8 +202,14 @@ fn filesystem_security_blocks_traversal_reserved_names_and_symlink_escapes() {
     assert!(sanitize_untrusted_relative_path("nested/CON.txt").is_err());
 
     // Legitimate and Unicode filenames remain accepted
-    assert_eq!(sanitize_untrusted_filename("console.txt").unwrap(), "console.txt");
-    assert_eq!(sanitize_untrusted_filename("com10.txt").unwrap(), "com10.txt");
+    assert_eq!(
+        sanitize_untrusted_filename("console.txt").unwrap(),
+        "console.txt"
+    );
+    assert_eq!(
+        sanitize_untrusted_filename("com10.txt").unwrap(),
+        "com10.txt"
+    );
     assert_eq!(
         sanitize_untrusted_filename("東京_写真.png").unwrap(),
         "東京_写真.png"
@@ -225,12 +230,8 @@ fn filesystem_security_blocks_traversal_reserved_names_and_symlink_escapes() {
     {
         let link_path = root.join("escape_link");
         std::os::unix::fs::symlink(&outside, &link_path).unwrap();
-        let escaped = resolve_safe_destination(
-            &root,
-            "pwn.txt",
-            Some("escape_link/pwn.txt"),
-            false,
-        );
+        let escaped =
+            resolve_safe_destination(&root, "pwn.txt", Some("escape_link/pwn.txt"), false);
         assert!(escaped.is_err());
     }
 
@@ -265,14 +266,26 @@ async fn transfer_receiver_rejects_truncation_tamper_and_validates_64bit_streami
         status: TransferStatus::Transferring,
     };
 
-    receiver.prepare_file_reception("tx-int-1", &item).await.unwrap();
+    receiver
+        .prepare_file_reception("tx-int-1", &item)
+        .await
+        .unwrap();
     let mut off = 0u64;
     for chunk in data.chunks(16384) {
-        off = receiver.write_chunk(&item.file_id, off, chunk).await.unwrap();
+        off = receiver
+            .write_chunk(&item.file_id, off, chunk)
+            .await
+            .unwrap();
     }
-    let final_path = receiver.finalize_file_reception(&item.file_id, &sha).await.unwrap();
+    let final_path = receiver
+        .finalize_file_reception(&item.file_id, &sha)
+        .await
+        .unwrap();
     assert!(final_path.exists());
-    assert_eq!(std::fs::metadata(&final_path).unwrap().len(), data.len() as u64);
+    assert_eq!(
+        std::fs::metadata(&final_path).unwrap().len(),
+        data.len() as u64
+    );
 
     // 2. Truncated reception must fail even if sender checksum matches truncated data
     let trunc_item = TransferFileItem {
@@ -288,8 +301,14 @@ async fn transfer_receiver_rejects_truncation_tamper_and_validates_64bit_streami
         bytes_transferred: 0,
         status: TransferStatus::Transferring,
     };
-    receiver.prepare_file_reception("tx-int-2", &trunc_item).await.unwrap();
-    receiver.write_chunk(&trunc_item.file_id, 0, b"abc").await.unwrap();
+    receiver
+        .prepare_file_reception("tx-int-2", &trunc_item)
+        .await
+        .unwrap();
+    receiver
+        .write_chunk(&trunc_item.file_id, 0, b"abc")
+        .await
+        .unwrap();
     let fake_hash = hex::encode(Sha256::digest(b"abc"));
     assert!(receiver
         .finalize_file_reception(&trunc_item.file_id, &fake_hash)
@@ -298,7 +317,10 @@ async fn transfer_receiver_rejects_truncation_tamper_and_validates_64bit_streami
 
     // 3. Large >4GB 64-bit offset arithmetic without overflow
     let offset_6gb = 6u64 * 1024 * 1024 * 1024;
-    assert_eq!(checked_next_offset(offset_6gb, 1024 * 1024).unwrap(), offset_6gb + 1024 * 1024);
+    assert_eq!(
+        checked_next_offset(offset_6gb, 1024 * 1024).unwrap(),
+        offset_6gb + 1024 * 1024
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -315,7 +337,11 @@ fn diagnostics_logger_and_sqlite_history_persist_and_redact_safely() {
     let logs = diag.get_logs(None, 10);
     assert_eq!(logs.len(), 1);
     assert!(!logs[0].message.contains("my_ultra_secret_token_value"));
-    assert!(!logs[0].context.as_deref().unwrap_or("").contains("001122334455"));
+    assert!(!logs[0]
+        .context
+        .as_deref()
+        .unwrap_or("")
+        .contains("001122334455"));
 
     let repo = HistoryRepository::new_in_memory().unwrap();
     let sess = TransferSession {
@@ -343,9 +369,16 @@ fn diagnostics_logger_and_sqlite_history_persist_and_redact_safely() {
         destination_directory: None,
     };
     repo.save_session(&sess).unwrap();
-    assert_eq!(repo.query_history(&HistoryFilterOptions::default()).unwrap().len(), 1);
+    assert_eq!(
+        repo.query_history(&HistoryFilterOptions::default())
+            .unwrap()
+            .len(),
+        1
+    );
 
     if resolve_home_dir().is_some() {
-        assert!(!expand_tilde_path("~/Downloads/BeamDrop").to_string_lossy().starts_with('~'));
+        assert!(!expand_tilde_path("~/Downloads/BeamDrop")
+            .to_string_lossy()
+            .starts_with('~'));
     }
 }

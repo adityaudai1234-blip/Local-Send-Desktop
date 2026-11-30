@@ -213,7 +213,10 @@ impl PreferencesManager {
     }
 
     pub fn get_preferences(&self) -> ApplicationPreferences {
-        self.app_prefs.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.app_prefs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn update_preferences(
@@ -227,7 +230,10 @@ impl PreferencesManager {
     }
 
     pub fn get_notification_settings(&self) -> NotificationSettings {
-        self.notification_settings.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.notification_settings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn update_notification_settings(
@@ -235,12 +241,18 @@ impl PreferencesManager {
         settings: NotificationSettings,
     ) -> Result<NotificationSettings, String> {
         self.save_json(KEY_NOTIF_SETTINGS, &settings)?;
-        *self.notification_settings.lock().unwrap_or_else(|e| e.into_inner()) = settings.clone();
+        *self
+            .notification_settings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = settings.clone();
         Ok(settings)
     }
 
     pub fn get_onboarding_status(&self) -> OnboardingStatus {
-        self.onboarding_status.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.onboarding_status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn update_onboarding_status(
@@ -251,19 +263,28 @@ impl PreferencesManager {
             status.completed_at = Some(chrono::Utc::now().timestamp_millis());
         }
         self.save_json(KEY_ONBOARDING_STATUS, &status)?;
-        *self.onboarding_status.lock().unwrap_or_else(|e| e.into_inner()) = status.clone();
+        *self
+            .onboarding_status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = status.clone();
         Ok(status)
     }
 
     pub fn reset_onboarding(&self) -> Result<OnboardingStatus, String> {
         let fresh = OnboardingStatus::default();
         self.save_json(KEY_ONBOARDING_STATUS, &fresh)?;
-        *self.onboarding_status.lock().unwrap_or_else(|e| e.into_inner()) = fresh.clone();
+        *self
+            .onboarding_status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = fresh.clone();
         Ok(fresh)
     }
 
     pub fn get_accessibility_settings(&self) -> AccessibilitySettings {
-        self.accessibility_settings.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.accessibility_settings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn update_accessibility_settings(
@@ -271,7 +292,10 @@ impl PreferencesManager {
         settings: AccessibilitySettings,
     ) -> Result<AccessibilitySettings, String> {
         self.save_json(KEY_ACCESSIBILITY, &settings)?;
-        *self.accessibility_settings.lock().unwrap_or_else(|e| e.into_inner()) = settings.clone();
+        *self
+            .accessibility_settings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = settings.clone();
         Ok(settings)
     }
 }

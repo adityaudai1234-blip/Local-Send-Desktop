@@ -1,7 +1,7 @@
-use ed25519_dalek::{SigningKey, VerifyingKey, Signer, Verifier, Signature};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use rand::rngs::OsRng;
-use sha2::{Sha256, Digest};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 #[derive(Clone)]
 pub struct KeyManager {
@@ -45,8 +45,14 @@ impl KeyManager {
         signature.to_bytes().to_vec()
     }
 
-    pub fn verify(&self, message: &[u8], signature_bytes: &[u8], public_key_hex: &str) -> Result<bool, String> {
-        let pub_bytes = hex::decode(public_key_hex).map_err(|e| format!("Invalid public key hex: {}", e))?;
+    pub fn verify(
+        &self,
+        message: &[u8],
+        signature_bytes: &[u8],
+        public_key_hex: &str,
+    ) -> Result<bool, String> {
+        let pub_bytes =
+            hex::decode(public_key_hex).map_err(|e| format!("Invalid public key hex: {}", e))?;
         if pub_bytes.len() != 32 {
             return Err("Invalid public key length, must be 32 bytes".to_string());
         }

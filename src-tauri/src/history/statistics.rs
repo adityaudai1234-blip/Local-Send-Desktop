@@ -36,7 +36,10 @@ pub struct TransferStatistics {
     pub daily_volume: Vec<DailyVolumeStat>,
 }
 
-pub fn calculate_statistics(conn: &Connection, time_frame: &str) -> Result<TransferStatistics, String> {
+pub fn calculate_statistics(
+    conn: &Connection,
+    time_frame: &str,
+) -> Result<TransferStatistics, String> {
     let now = chrono::Utc::now().timestamp_millis();
     let min_timestamp: i64 = match time_frame {
         "today" => now - (24 * 3600 * 1000),
@@ -78,7 +81,14 @@ pub fn calculate_statistics(conn: &Connection, time_frame: &str) -> Result<Trans
             let files: Option<i64> = row.get(3)?;
             let avg_speed: Option<f64> = row.get(4)?;
             let count: i64 = row.get(5)?;
-            Ok((direction, status, bytes.unwrap_or(0), files.unwrap_or(0), avg_speed, count))
+            Ok((
+                direction,
+                status,
+                bytes.unwrap_or(0),
+                files.unwrap_or(0),
+                avg_speed,
+                count,
+            ))
         })
         .map_err(|e| e.to_string())?;
 
@@ -135,9 +145,8 @@ pub fn calculate_statistics(conn: &Connection, time_frame: &str) -> Result<Trans
             )
             .map_err(|e| e.to_string())?;
 
-        let res: rusqlite::Result<(String, i64)> = largest_stmt.query_row([min_timestamp], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        });
+        let res: rusqlite::Result<(String, i64)> =
+            largest_stmt.query_row([min_timestamp], |row| Ok((row.get(0)?, row.get(1)?)));
 
         match res {
             Ok((name, size)) => (name, size as u64),
