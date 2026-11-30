@@ -195,6 +195,10 @@ impl TransferScheduler {
         self.entries.lock().map(|l| l.len()).unwrap_or(0)
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub fn get_queue_snapshot(
         &self,
         active_sessions: &HashMap<String, TransferSession>,
@@ -326,5 +330,35 @@ impl TransferScheduler {
 impl Default for TransferScheduler {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_empty_and_non_empty_states_consistently() {
+        let scheduler = TransferScheduler::new();
+        assert!(scheduler.is_empty());
+        assert_eq!(scheduler.len(), 0);
+
+        let active_sessions = HashMap::new();
+        let pos = scheduler
+            .enqueue_with_size(
+                "tx-1".to_string(),
+                TransferPriority::Normal,
+                1024,
+                "peer-1::file.bin".to_string(),
+                &active_sessions,
+            )
+            .expect("enqueue transfer");
+        assert_eq!(pos, 1);
+        assert!(!scheduler.is_empty());
+        assert_eq!(scheduler.len(), 1);
+
+        scheduler.remove("tx-1");
+        assert!(scheduler.is_empty());
+        assert_eq!(scheduler.len(), 0);
     }
 }

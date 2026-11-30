@@ -183,10 +183,8 @@ impl DeviceStorage {
             .map_err(|e| format!("Failed to query trusted devices: {}", e))?;
 
         let mut devices = Vec::new();
-        for dev in rows {
-            if let Ok(d) = dev {
-                devices.push(d);
-            }
+        for device in rows.flatten() {
+            devices.push(device);
         }
         Ok(devices)
     }

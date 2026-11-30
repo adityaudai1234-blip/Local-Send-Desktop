@@ -5,6 +5,7 @@ use std::path::{Component, Path};
 /// - Rejects absolute paths (`/` or `\`)
 /// - Rejects Windows drive letters (e.g. `C:`)
 /// - Rejects null bytes and illegal control characters
+///
 /// Returns normalized relative path with standard forward slashes.
 pub fn validate_relative_path(input: &str) -> Result<String, String> {
     if input.is_empty() {

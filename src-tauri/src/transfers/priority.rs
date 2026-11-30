@@ -1,17 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum TransferPriority {
     Low = 1,
+    #[default]
     Normal = 2,
     High = 3,
-}
-
-impl Default for TransferPriority {
-    fn default() -> Self {
-        TransferPriority::Normal
-    }
 }
 
 impl TransferPriority {

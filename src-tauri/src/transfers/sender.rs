@@ -210,7 +210,7 @@ impl FileSender {
                     }
 
                     // Periodically verify source file was not modified externally mid-transfer
-                    if chunk_counter % 16 == 0 {
+                    if chunk_counter.is_multiple_of(16) {
                         snapshot.verify_unchanged(file_path)?;
                     }
 
@@ -261,7 +261,7 @@ impl FileSender {
                     chunk_counter += 1;
 
                     // Re-evaluate adaptive chunk size cleanly between chunks (every 4 chunks)
-                    if chunk_counter % 4 == 0 {
+                    if chunk_counter.is_multiple_of(4) {
                         let next_signals = ChunkAdaptationSignals {
                             rolling_speed_bps: speed_calc.current_speed(),
                             file_size_bytes: file_size,

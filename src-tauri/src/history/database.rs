@@ -19,20 +19,17 @@ pub fn open_resilient_connection(db_path: &str) -> SqlResult<Connection> {
         }
     }
 
-    match Connection::open(db_path) {
-        Ok(conn) => {
-            let _ = configure_pragmas(&conn);
-            let check_ok = conn
-                .query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
-                .map(|res| res.eq_ignore_ascii_case("ok"))
-                .unwrap_or(false);
+    if let Ok(conn) = Connection::open(db_path) {
+        let _ = configure_pragmas(&conn);
+        let check_ok = conn
+            .query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
+            .map(|res| res.eq_ignore_ascii_case("ok"))
+            .unwrap_or(false);
 
-            if check_ok {
-                return Ok(conn);
-            }
-            drop(conn);
+        if check_ok {
+            return Ok(conn);
         }
-        Err(_) => {}
+        drop(conn);
     }
 
     let p = std::path::Path::new(db_path);

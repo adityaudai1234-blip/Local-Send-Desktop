@@ -184,7 +184,7 @@ impl SpeedCalculator {
     pub fn estimate_eta(&self, remaining_bytes: u64) -> Option<u64> {
         let speed = self.current_speed();
         if speed > 1024 && remaining_bytes > 0 {
-            Some(((remaining_bytes + speed - 1) / speed).min(86_400))
+            Some(remaining_bytes.div_ceil(speed).min(86_400))
         } else {
             None
         }

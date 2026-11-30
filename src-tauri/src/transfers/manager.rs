@@ -167,13 +167,9 @@ impl TransferManager {
             .unwrap_or_else(|e| e.into_inner());
 
         for path in file_paths {
-            match SelectedFile::from_path(&path) {
-                Ok(item) => {
-                    if !lock.iter().any(|f| f.path == item.path) {
-                        lock.push(item);
-                    }
-                }
-                Err(e) => return Err(e),
+            let item = SelectedFile::from_path(&path)?;
+            if !lock.iter().any(|f| f.path == item.path) {
+                lock.push(item);
             }
         }
 

@@ -10,18 +10,13 @@ use crate::diagnostics::{DiagnosticsLogger, LogLevel};
 
 const KEY_UPDATE_PREFS: &str = "update_preferences_v1";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReleaseChannel {
+    #[default]
     Stable,
     Beta,
     Development,
-}
-
-impl Default for ReleaseChannel {
-    fn default() -> Self {
-        Self::Stable
-    }
 }
 
 impl ReleaseChannel {
@@ -189,11 +184,7 @@ pub fn current_platform_target_key() -> String {
         "macos" => "darwin",
         other => other,
     };
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "aarch64",
-        "x86_64" => "x86_64",
-        other => other,
-    };
+    let arch = std::env::consts::ARCH;
     format!("{}-{}", os, arch)
 }
 

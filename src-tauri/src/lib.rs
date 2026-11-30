@@ -99,19 +99,17 @@ pub fn run() {
                         state.transfer_manager.prepare_safe_shutdown();
                     }
                 }
-                tauri::WindowEvent::Resized(_) => {
-                    if window.is_minimized().unwrap_or(false) {
-                        let state = app.state::<AppState>();
-                        let prefs = state.preferences_manager.get_preferences();
-                        if prefs.minimize_to_tray_on_minimize && prefs.show_tray_icon {
-                            let _ = window.hide();
-                            state.transfer_manager.background.set_minimized(true);
-                            let _ = app.emit(
-                                "application_visibility_changed",
-                                serde_json::json!({ "visible": false, "minimizedToTray": true }),
-                            );
-                            system_tray::update_tray_status(app);
-                        }
+                tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+                    let state = app.state::<AppState>();
+                    let prefs = state.preferences_manager.get_preferences();
+                    if prefs.minimize_to_tray_on_minimize && prefs.show_tray_icon {
+                        let _ = window.hide();
+                        state.transfer_manager.background.set_minimized(true);
+                        let _ = app.emit(
+                            "application_visibility_changed",
+                            serde_json::json!({ "visible": false, "minimizedToTray": true }),
+                        );
+                        system_tray::update_tray_status(app);
                     }
                 }
                 _ => {}

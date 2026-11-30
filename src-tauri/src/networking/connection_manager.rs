@@ -102,7 +102,7 @@ impl ConnectionManager {
 
         let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
         let ids: Vec<String> = conns.keys().cloned().collect();
-        for (_, conn) in conns.iter_mut() {
+        for conn in conns.values_mut() {
             conn.state = ConnectionState::Disconnected;
             let _ = app_handle.emit("device-disconnected", &conn.device_id);
             let _ = app_handle.emit("connection-status-changed", conn.clone());
@@ -127,9 +127,7 @@ impl ConnectionManager {
     fn check_rate_limit(&self, peer_id: &str) -> Result<(), String> {
         let now = Utc::now().timestamp_millis();
         let mut tracker = self.rate_tracker.lock().unwrap_or_else(|e| e.into_inner());
-        let queue = tracker
-            .entry(peer_id.to_string())
-            .or_insert_with(VecDeque::new);
+        let queue = tracker.entry(peer_id.to_string()).or_default();
 
         while let Some(&front) = queue.front() {
             if now - front > RATE_LIMIT_WINDOW_MS {
