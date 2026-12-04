@@ -8,7 +8,6 @@ import {
   Settings,
   Sun,
   Moon,
-  Share2,
   Cpu,
   ShieldCheck,
   Wifi,
@@ -85,8 +84,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Brand + Collapse Button */}
           <div className="h-16 flex items-center justify-between px-4 border-b border-neutral-200 dark:border-neutral-800 gap-2">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-neutral-900 dark:bg-neutral-100 flex items-center justify-center text-white dark:text-neutral-900 shadow-xs shrink-0">
-                <Share2 className="w-4 h-4 stroke-[2.2]" />
+              <div className="w-9 h-9 rounded-lg bg-black border border-neutral-200 dark:border-neutral-800 flex items-center justify-center overflow-hidden shadow-xs shrink-0">
+                <img
+                  src="/assets/aistudio/Icon_Wifi_3b0d4cd9.png"
+                  alt="BeamDrop icon"
+                  className="w-full h-full object-cover"
+                />
               </div>
               {!isMini && (
                 <div className="min-w-0">

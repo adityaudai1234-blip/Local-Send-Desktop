@@ -7,12 +7,15 @@ multi-resolution Windows icon.ico, and macOS icon.icns from SDF primitives.
 
 import math
 import os
+import shutil
 import struct
+import subprocess
 import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "src-tauri" / "icons"
+SOURCE_ICON = ROOT / "public" / "assets" / "aistudio" / "Icon_Wifi_3b0d4cd9.png"
 
 
 def write_png(path: Path, width: int, height: int, rgba_bytes: bytes) -> bytes:
@@ -204,15 +207,84 @@ def build_icns(chunks: list[tuple[bytes, bytes]], path: Path) -> None:
     path.write_bytes(b"icns" + struct.pack(">I", total_len) + bytes(body))
 
 
+def render_from_source(source: Path, size: int) -> bytes:
+    """Resize the canonical app icon to an antialiased 32-bit RGBA PNG with subtle rounded corners."""
+    tmp_out = OUT_DIR / f".tmp_{size}.png"
+    convert_bin = shutil.which("convert") or shutil.which("magick")
+    if convert_bin:
+        radius = max(4, round(size * 0.14))
+        mask_expr = f"roundrectangle 0,0 {size - 1},{size - 1} {radius},{radius}"
+        cmd = [
+            convert_bin,
+            str(source),
+            "-colorspace",
+            "sRGB",
+            "-alpha",
+            "set",
+            "-filter",
+            "Lanczos",
+            "-resize",
+            f"{size}x{size}^",
+            "-gravity",
+            "center",
+            "-extent",
+            f"{size}x{size}",
+            "(",
+            "-size",
+            f"{size}x{size}",
+            "xc:none",
+            "-fill",
+            "white",
+            "-draw",
+            mask_expr,
+            ")",
+            "-compose",
+            "DstIn",
+            "-composite",
+            f"PNG32:{tmp_out}",
+        ]
+        subprocess.run(cmd, check=True)
+        data = tmp_out.read_bytes()
+        tmp_out.unlink(missing_ok=True)
+        return data
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            str(source),
+            "-vf",
+            f"scale={size}:{size}:flags=lanczos,format=rgba",
+            str(tmp_out),
+        ]
+        subprocess.run(cmd, check=True)
+        data = tmp_out.read_bytes()
+        tmp_out.unlink(missing_ok=True)
+        return data
+
+    raise RuntimeError("Neither ImageMagick (convert/magick) nor ffmpeg is installed to convert source icon.")
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     sizes = [16, 24, 32, 48, 64, 128, 256, 512]
     png_map: dict[int, bytes] = {}
+    use_source = SOURCE_ICON.exists() and (
+        shutil.which("convert") or shutil.which("magick") or shutil.which("ffmpeg")
+    )
 
     for sz in sizes:
-        rgba = render_app_icon(sz)
         tmp_path = OUT_DIR / f"{sz}x{sz}.png"
-        png_data = write_png(tmp_path, sz, sz, rgba)
+        if use_source:
+            png_data = render_from_source(SOURCE_ICON, sz)
+            tmp_path.write_bytes(png_data)
+        else:
+            rgba = render_app_icon(sz)
+            png_data = write_png(tmp_path, sz, sz, rgba)
         png_map[sz] = png_data
 
     # Tauri expected canonical filenames
@@ -226,7 +298,10 @@ def main() -> None:
             extra_path.unlink()
 
     # Dedicated tray icon
-    write_png(OUT_DIR / "tray-icon.png", 32, 32, render_tray_icon(32))
+    if use_source:
+        (OUT_DIR / "tray-icon.png").write_bytes(png_map[32])
+    else:
+        write_png(OUT_DIR / "tray-icon.png", 32, 32, render_tray_icon(32))
 
     # Windows multi-resolution ICO
     ico_entries = [(sz, png_map[sz]) for sz in [16, 24, 32, 48, 64, 128, 256]]
@@ -247,7 +322,7 @@ def main() -> None:
     ]
     build_icns(icns_chunks, OUT_DIR / "icon.icns")
 
-    print("Generated icons in", OUT_DIR)
+    print("Generated icons in", OUT_DIR, "from", SOURCE_ICON if use_source else "procedural SDF")
     for f in sorted(OUT_DIR.iterdir()):
         print(f"  {f.name}: {f.stat().st_size} bytes")
 

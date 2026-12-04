@@ -1238,11 +1238,11 @@ export const Settings: React.FC = () => {
             icon={<Layers className="w-4 h-4 text-cyan-500" />}
           >
             <div className="flex items-center gap-4 pb-4 border-b border-neutral-100 dark:border-neutral-800">
-              <div className="w-12 h-12 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-900 flex items-center justify-center shrink-0 overflow-hidden">
+              <div className="w-12 h-12 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-black flex items-center justify-center shrink-0 overflow-hidden">
                 <img
-                  src="/beamdrop-icon.svg"
+                  src="/assets/aistudio/Icon_Wifi_3b0d4cd9.png"
                   alt="BeamDrop application icon"
-                  className="w-10 h-10 object-contain"
+                  className="w-full h-full object-cover"
                 />
               </div>
               <div className="min-w-0 flex-1">
