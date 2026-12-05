@@ -80,26 +80,10 @@ jobs:
           cargo test --all-targets
           cargo clippy --all-targets --all-features -- -D warnings
 
-  build-release:
-    name: Build & Package (${{ matrix.platform }} / ${{ matrix.target }})
+  build-linux-deb:
+    name: Build Linux DEB
     needs: verify
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            args: --bundles deb,rpm,appimage
-          - platform: windows-latest
-            target: x86_64-pc-windows-msvc
-            args: --bundles nsis,msi
-          - platform: macos-latest
-            target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin --bundles dmg,app
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin --bundles dmg,app
-    runs-on: ${{ matrix.platform }}
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -114,15 +98,14 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-unknown-linux-gnu
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
 
-      - name: Install Linux packaging dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+      - name: Install Linux packaging and validation dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -137,7 +120,20 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf \
-            rpm
+            desktop-file-utils \
+            xvfb
+
+      - name: Resolve release version and tag
+        id: release_meta
+        run: |
+          APP_VERSION="$(node -p "require('./version.json').version")"
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG_NAME="${{ github.ref_name }}"
+          else
+            TAG_NAME="v${APP_VERSION}"
+          fi
+          echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Install frontend dependencies & verify build
         run: |
@@ -151,37 +147,157 @@ jobs:
         run: |
           node -e "if (process.env.TAURI_SIGNING_PRIVATE_KEY) { const fs = require('fs'); const p = 'src-tauri/tauri.conf.json'; const c = JSON.parse(fs.readFileSync(p, 'utf8')); c.bundle.createUpdaterArtifacts = true; fs.writeFileSync(p, JSON.stringify(c, null, 2) + '\n'); console.log('Enabled createUpdaterArtifacts for signed release'); } else { console.log('TAURI_SIGNING_PRIVATE_KEY not set; building unsigned installers'); }"
 
-      - name: Build Tauri installers & release bundles
+      - name: Build & publish Linux DEB package
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'BeamDrop ${{ github.ref_name }}'
-          releaseBody: 'Automated BeamDrop desktop installers. See docs/INSTALLATION_GUIDE.md for verification and setup.'
+          tagName: ${{ steps.release_meta.outputs.tag }}
+          releaseName: 'BeamDrop ${{ steps.release_meta.outputs.tag }}'
+          releaseBody: 'Automated BeamDrop desktop installers (.deb for Ubuntu/Debian and .exe for Windows). See docs/INSTALLATION_GUIDE.md for verification and setup.'
           releaseDraft: true
           prerelease: ${{ inputs.channel == 'beta' || inputs.channel == 'dev' }}
-          args: ${{ matrix.args }}
+          args: --target x86_64-unknown-linux-gnu --bundles deb
 
-      - name: Generate SHA-256 package checksums (Linux/macOS)
-        if: matrix.platform != 'windows-latest'
-        shell: bash
+      - name: Validate generated Debian package
+        run: |
+          set -euo pipefail
+          EXPECTED_DEB="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/BeamDrop_${{ steps.release_meta.outputs.version }}_amd64.deb"
+          test -f "$EXPECTED_DEB"
+
+          dpkg-deb --info "$EXPECTED_DEB"
+          dpkg-deb --contents "$EXPECTED_DEB"
+
+          ARCH="$(dpkg-deb --field "$EXPECTED_DEB" Architecture)"
+          PKG_NAME="$(dpkg-deb --field "$EXPECTED_DEB" Package)"
+          test "$ARCH" = "amd64"
+
+          CONTENTS="$(dpkg-deb --contents "$EXPECTED_DEB")"
+          echo "$CONTENTS" | grep -E '^-rwx.*\./usr/bin/beamdrop$'
+          echo "$CONTENTS" | grep -E '\./usr/share/applications/.*\.desktop$'
+          echo "$CONTENTS" | grep -E '\./usr/share/icons/hicolor/.*/apps/beamdrop\.png$'
+
+          sudo apt-get install -y "./$EXPECTED_DEB"
+          BIN_PATH="$(command -v beamdrop)"
+          test "$BIN_PATH" = "/usr/bin/beamdrop"
+          file "$BIN_PATH" | grep -q 'ELF'
+          if ldd "$BIN_PATH" | grep -q 'not found'; then
+            echo "Missing shared libraries detected for $BIN_PATH"
+            exit 1
+          fi
+          dpkg -L "$PKG_NAME"
+
+          INSTALLED_DESKTOP="$(dpkg -L "$PKG_NAME" | grep '\.desktop$' | head -n 1)"
+          test -n "$INSTALLED_DESKTOP"
+          grep -Eq '^Exec=beamdrop(\s|$)' "$INSTALLED_DESKTOP"
+          desktop-file-validate "$INSTALLED_DESKTOP"
+
+          SMOKE_DIR="$(mktemp -d)"
+          set +e
+          BEAMDROP_DATA_DIR="$SMOKE_DIR" timeout 5s xvfb-run -a beamdrop >/tmp/beamdrop-xvfb.log 2>&1
+          SMOKE_RC=$?
+          set -e
+          rm -rf "$SMOKE_DIR"
+          if [ "$SMOKE_RC" -ne 0 ] && [ "$SMOKE_RC" -ne 124 ]; then
+            cat /tmp/beamdrop-xvfb.log || true
+            exit "$SMOKE_RC"
+          fi
+
+      - name: Generate SHA-256 package checksums (Linux DEB)
         run: |
           mkdir -p release-checksums
-          find src-tauri/target -type f \( -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.dmg" -o -name "*.tar.gz" \) -exec sha256sum {} + > release-checksums/SHA256SUMS-${{ matrix.target }}.txt
+          find src-tauri/target -type f -name "*.deb" -exec sha256sum {} + > release-checksums/SHA256SUMS-linux-amd64.txt
+          cat release-checksums/SHA256SUMS-linux-amd64.txt
 
-      - name: Upload checksum manifests
-        if: matrix.platform != 'windows-latest'
+      - name: Upload Linux DEB and checksums
         uses: actions/upload-artifact@v7
         with:
-          name: checksums-${{ matrix.target }}
-          path: release-checksums/SHA256SUMS-${{ matrix.target }}.txt
+          name: beamdrop-release-linux-deb
+          path: |
+            src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+            release-checksums/SHA256SUMS-linux-amd64.txt
+          if-no-files-found: error
+
+  build-windows-exe:
+    name: Build Windows EXE
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Resolve release version and tag
+        id: release_meta
+        shell: pwsh
+        run: |
+          $version = node -p "require('./version.json').version"
+          $ref = "${{ github.ref }}"
+          $tag = if ($ref.StartsWith("refs/tags/")) { "${{ github.ref_name }}" } else { "v$version" }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Install frontend dependencies & verify build
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+      - name: Enable signed updater artifacts when signing key is configured
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          node -e "if (process.env.TAURI_SIGNING_PRIVATE_KEY) { const fs = require('fs'); const p = 'src-tauri/tauri.conf.json'; const c = JSON.parse(fs.readFileSync(p, 'utf8')); c.bundle.createUpdaterArtifacts = true; fs.writeFileSync(p, JSON.stringify(c, null, 2) + '\n'); console.log('Enabled createUpdaterArtifacts for signed release'); } else { console.log('TAURI_SIGNING_PRIVATE_KEY not set; building unsigned installers'); }"
+
+      - name: Build & publish Windows NSIS EXE installer
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ steps.release_meta.outputs.tag }}
+          releaseName: 'BeamDrop ${{ steps.release_meta.outputs.tag }}'
+          releaseBody: 'Automated BeamDrop desktop installers (.deb for Ubuntu/Debian and .exe for Windows). See docs/INSTALLATION_GUIDE.md for verification and setup.'
+          releaseDraft: true
+          prerelease: ${{ inputs.channel == 'beta' || inputs.channel == 'dev' }}
+          args: --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Validate and checksum Windows EXE installer
+        shell: pwsh
+        run: |
+          $expectedExe = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/BeamDrop_${{ steps.release_meta.outputs.version }}_x64-setup.exe"
+          if (-not (Test-Path $expectedExe)) {
+            throw "Expected NSIS installer not found at $expectedExe"
+          }
+          New-Item -ItemType Directory -Force -Path release-checksums | Out-Null
+          $hash = Get-FileHash $expectedExe -Algorithm SHA256
+          "$($hash.Hash.ToLower())  $(Split-Path $expectedExe -Leaf)" | Out-File -FilePath release-checksums/SHA256SUMS-windows-x64.txt -Encoding utf8
+          Get-Content release-checksums/SHA256SUMS-windows-x64.txt
+
+      - name: Upload Windows EXE and checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: beamdrop-release-windows-exe
+          path: |
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            release-checksums/SHA256SUMS-windows-x64.txt
           if-no-files-found: error

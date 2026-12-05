@@ -1,6 +1,7 @@
 use chrono::Utc;
 use std::sync::Arc;
 
+use crate::file_system::storage::get_app_data_directory;
 use crate::trusted_devices::storage::{DeviceStorage, TrustedDevice};
 
 pub struct TrustedDeviceManager {
@@ -9,7 +10,8 @@ pub struct TrustedDeviceManager {
 
 impl TrustedDeviceManager {
     pub fn new() -> Self {
-        let storage = DeviceStorage::new("beamdrop_data.sqlite")
+        let db_path = get_app_data_directory().join("beamdrop_data.sqlite");
+        let storage = DeviceStorage::new(&db_path.to_string_lossy())
             .or_else(|_| DeviceStorage::new_in_memory())
             .expect("Failed to initialize database storage");
 

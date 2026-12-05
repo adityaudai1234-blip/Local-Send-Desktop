@@ -14,11 +14,12 @@
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=111827)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](tsconfig.json)
 
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android--Compat-0F172A?style=flat-square&logo=linux&logoColor=white)](#-supported-platforms)
-[![DEB Package](https://img.shields.io/badge/Linux-.deb%20%7C%20.rpm%20%7C%20.AppImage-E95420?style=flat-square&logo=ubuntu&logoColor=white)](#-how-to-create-a-deb-package-debian--ubuntu)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20(.exe)%20%7C%20Ubuntu%2FDebian%20(.deb)%20%7C%20Android--Compat-0F172A?style=flat-square&logo=linux&logoColor=white)](#-supported-platforms)
+[![DEB Package](https://img.shields.io/badge/Linux-.deb%20(amd64)-E95420?style=flat-square&logo=ubuntu&logoColor=white)](#-how-to-create-a-deb-package-debian--ubuntu)
+[![Windows Installer](https://img.shields.io/badge/Windows-NSIS%20.exe%20(x64)-0078D4?style=flat-square&logo=windows&logoColor=white)](#-how-to-download--install)
 [![Encryption](https://img.shields.io/badge/Crypto-Ed25519%20%2B%20X25519%20%2B%20ChaCha20--Poly1305-059669?style=flat-square&logo=letsencrypt&logoColor=white)](#-security--privacy-architecture)
 [![Zero Cloud](https://img.shields.io/badge/Cloud%20Relay-Zero%20%2F%20LAN%20Only-1E293B?style=flat-square&logo=wifi&logoColor=white)](#-core-features)
-[![CI Workflow](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=flat-square&logo=github-actions&logoColor=white)](.github/workflows/release.yml)
+[![CI Workflow](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=flat-square&logo=github-actions&logoColor=white)](.github/workflows/ci.yml)
 
 [Download & Install](#-how-to-download--install) •
 [Create `.deb` Package](#-how-to-create-a-deb-package-debian--ubuntu) •
@@ -60,10 +61,8 @@ Send single files, multi-gigabyte archives, or deeply nested folder trees direct
 
 | Platform | Sticker | Architecture | Package Formats |
 | :--- | :---: | :--- | :--- |
-| **Debian / Ubuntu / Mint / Pop!_OS** | 🐧 | `amd64` (`x86_64`) | `.deb`, `.AppImage` |
-| **Fedora / RHEL / openSUSE** | 🎩 | `x86_64` | `.rpm`, `.AppImage` |
-| **Windows 10 / 11** | 🪟 | `x64` (`x86_64`) | NSIS Setup (`.exe`), Windows Installer (`.msi`) |
-| **macOS 12 Monterey+** | 🍏 | Apple Silicon (`arm64`) & Intel (`x86_64`) | `.dmg`, `.app` |
+| **Debian / Ubuntu / Mint / Pop!_OS** | 🐧 | `amd64` (`x86_64`) | `.deb` (`BeamDrop_1.0.0_amd64.deb`) |
+| **Windows 10 / 11** | 🪟 | `x64` (`x86_64`) | NSIS Setup `.exe` (`BeamDrop_1.0.0_x64-setup.exe`) |
 | **Android (Compatible Peer)** | 🤖 | LAN Protocol `v1.0` | Pairs & transfers directly with Desktop |
 
 ---
@@ -72,20 +71,14 @@ Send single files, multi-gigabyte archives, or deeply nested folder trees direct
 
 ### Option 1: Download Pre-Built Installers (GitHub Releases / CI)
 
-1. Go to the repository's **Releases** page (or **Actions → BeamDrop Release & Packaging** workflow artifacts for draft/CI builds).
-2. Download the package matching your OS along with the corresponding `SHA256SUMS-*.txt` file:
-   - **Debian / Ubuntu**: `BeamDrop_1.0.0_amd64.deb` (or `beamdrop_1.0.0_amd64.deb`)
-   - **Linux Portable**: `BeamDrop_1.0.0_amd64.AppImage`
-   - **Fedora / RHEL**: `BeamDrop-1.0.0-1.x86_64.rpm`
-   - **Windows**: `BeamDrop_1.0.0_x64-setup.exe` or `BeamDrop_1.0.0_x64_en-US.msi`
-   - **macOS**: `BeamDrop_1.0.0_aarch64.dmg` (Apple Silicon) or `BeamDrop_1.0.0_x64.dmg` (Intel)
+1. Go to the repository's **Releases** page (or **Actions → BeamDrop CI / BeamDrop Release & Packaging** workflow artifacts).
+2. Download the installer matching your OS along with its `SHA256SUMS-*.txt` checksum file:
+   - **Debian / Ubuntu**: `BeamDrop_1.0.0_amd64.deb`
+   - **Windows**: `BeamDrop_1.0.0_x64-setup.exe`
 3. **Verify SHA-256 Checksum** before installing:
    ```bash
    # Linux
-   sha256sum -c SHA256SUMS-x86_64-unknown-linux-gnu.txt
-
-   # macOS
-   shasum -a 256 -c SHA256SUMS-*.txt
+   sha256sum -c SHA256SUMS-linux-amd64.txt
    ```
    ```powershell
    # Windows PowerShell
@@ -101,24 +94,24 @@ cd beamdrop
 
 > Or download the `.zip` / `.tar.gz` source archive from the repository page and extract it, then open a terminal inside the extracted folder.
 
-### Quick Install Commands (After Downloading)
+### Quick Install & Launch Commands (After Downloading)
 
 - **Ubuntu / Debian (`.deb`)**:
   ```bash
   sudo apt update
   sudo apt install ./BeamDrop_1.0.0_amd64.deb
+
+  # Launch from terminal (never run as root) or Ubuntu application launcher:
+  beamdrop
+
+  # Verify installed binary & package contents (Debian package name is beam-drop):
+  command -v beamdrop
+  dpkg -L beam-drop
+
+  # Uninstall cleanly anytime:
+  sudo apt remove beam-drop
   ```
-- **AppImage**:
-  ```bash
-  chmod +x BeamDrop_1.0.0_amd64.AppImage
-  ./BeamDrop_1.0.0_amd64.AppImage
-  ```
-- **Fedora / RHEL (`.rpm`)**:
-  ```bash
-  sudo dnf install ./BeamDrop-1.0.0-1.x86_64.rpm
-  ```
-- **Windows**: Run `BeamDrop_1.0.0_x64-setup.exe` and allow **Private network** access in Windows Defender Firewall when prompted.
-- **macOS**: Open the `.dmg`, drag **BeamDrop** to **Applications**, and approve **Local Network** access on launch. (For unsigned local builds: right-click `BeamDrop.app` → **Open**.)
+- **Windows**: Run `BeamDrop_1.0.0_x64-setup.exe`, select shortcuts (Start Menu / Desktop), and allow **Private network** access in Windows Defender Firewall when prompted.
 
 ---
 
@@ -152,7 +145,7 @@ sudo apt-get install -y \
   librsvg2-dev
 ```
 
-> **Note**: `src-tauri/tauri.conf.json` specifies runtime `.deb` dependencies: `libwebkit2gtk-4.1-0`, `libgtk-3-0`, `libayatana-appindicator3-1`, and `librsvg2-2`.
+> **Note**: `src-tauri/tauri.conf.json` specifies runtime `.deb` dependencies: `libwebkit2gtk-4.1-0`, `libgtk-3-0`, `libayatana-appindicator3-1`, `librsvg2-2`, and `xdg-utils`.
 
 #### Step 2 — Install Node.js (22+) & Rust Toolchain
 
@@ -192,11 +185,8 @@ Since `@tauri-apps/cli` is not bundled inside `package.json`, invoke Tauri CLI v
 ```bash
 # Compiles the optimized Vite frontend (dist/), compiles release Rust binary,
 # and packages the .deb archive cleanly
-npx @tauri-apps/cli@^2.0.0 build --bundles deb
+npx @tauri-apps/cli@^2.2.0 build --bundles deb
 ```
-
-> If you want `.deb`, `.rpm`, and `.AppImage` all at once, omit `--bundles deb`:
-> `npx @tauri-apps/cli@^2.0.0 build`
 
 #### Step 5 — Locate the Generated `.deb` File
 
@@ -226,12 +216,16 @@ sha256sum src-tauri/target/release/bundle/deb/*.deb > SHA256SUMS-deb.txt
 
 # 4. Install cleanly via apt (automatically pulls missing runtime libraries)
 sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
+
+# 5. Verify executable & installed files
+command -v beamdrop
+dpkg -L beam-drop
 ```
 
-Launch **BeamDrop** from your application menu or terminal (`beamdrop`), and uninstall cleanly anytime with:
+Launch **BeamDrop** from your Ubuntu application launcher or terminal (`beamdrop`), and uninstall cleanly anytime with:
 
 ```bash
-sudo apt remove beamdrop
+sudo apt remove beam-drop
 ```
 
 ---
@@ -286,13 +280,13 @@ install -m 0644 src-tauri/icons/512x512.png "${PKG_DIR}/usr/share/icons/hicolor/
 INSTALLED_KB=$(du -sk "${PKG_DIR}/usr" | cut -f1)
 
 cat <<EOF > "${PKG_DIR}/DEBIAN/control"
-Package: beamdrop
+Package: beam-drop
 Version: ${VERSION}
 Section: net
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_KB}
-Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1, librsvg2-2
+Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1, librsvg2-2, xdg-utils
 Maintainer: BeamDrop Contributors <support@beamdrop.app>
 Homepage: https://beamdrop.app
 Description: Direct encrypted local-network file and folder sharing
@@ -317,16 +311,19 @@ sudo apt install "./dist-deb/beamdrop_${VERSION}_${ARCH}.deb"
 
 ---
 
-### Method 3: Automated `.deb` Build via GitHub Actions
+### Method 3: Automated `.deb` & `.exe` Build via GitHub Actions
 
-This repository includes [`.github/workflows/release.yml`](.github/workflows/release.yml) which automatically builds `.deb`, `.rpm`, and `.AppImage` on `ubuntu-22.04`:
+This repository includes [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml), which build only the two primary desktop distribution installers:
+
+- **Ubuntu Linux (`ubuntu-latest`)**: `BeamDrop_1.0.0_amd64.deb` (with `dpkg-deb` and install verification)
+- **Windows (`windows-latest`)**: `BeamDrop_1.0.0_x64-setup.exe` (NSIS)
 
 - **Via Git Tag**:
   ```bash
   git tag v1.0.0
   git push origin v1.0.0
   ```
-- **Via Manual Trigger**: Open **GitHub → Actions → BeamDrop Release & Packaging → Run workflow**.
+- **Via Manual Trigger**: Open **GitHub → Actions → BeamDrop CI / BeamDrop Release & Packaging → Run workflow**.
 
 ---
 
@@ -363,9 +360,11 @@ Deep-dive documentation: [`SECURITY_ARCHITECTURE.md`](SECURITY_ARCHITECTURE.md) 
 
 ```text
 beamdrop/
-├── .github/workflows/release.yml   # Multi-OS build, checksums & release automation
+├── .github/workflows/
+│   ├── ci.yml                    # Ubuntu .deb + Windows .exe CI build & validation
+│   └── release.yml               # Release build, SHA-256 checksums & draft publishing
 ├── docs/
-│   ├── INSTALLATION_GUIDE.md       # Windows, Linux & macOS install + uninstall steps
+│   ├── INSTALLATION_GUIDE.md       # Linux .deb + Windows .exe install, verify & troubleshooting
 │   ├── USER_GUIDE.md               # Pairing, sending, folders & troubleshooting guide
 │   ├── DEVELOPER_GUIDE.md          # Build pipeline, signing & updater manifest spec
 │   └── RELEASE_CHECKLIST.md        # Pre-release QA & security sign-off checklist
@@ -382,12 +381,13 @@ beamdrop/
 │   └── stores/                     # Zustand state stores
 ├── src-tauri/                      # Rust + Tauri 2 native backend
 │   ├── icons/                      # Generated 32..512px PNGs, tray-icon, .ico, .icns
-│   ├── linux/beamdrop.desktop      # FreeDesktop .desktop entry
-│   ├── macos/                      # Entitlements.plist & Info.plist
+│   ├── linux/
+│   │   ├── beamdrop.desktop        # Reference FreeDesktop .desktop entry
+│   │   └── beamdrop.desktop.hbs    # Tauri .deb desktop entry Handlebars template
 │   ├── windows/hooks.nsh           # NSIS uninstaller cleanup hooks
 │   ├── src/                        # Discovery, pairing, crypto, transfers, updater, DB
 │   ├── Cargo.toml                  # Rust deps & release LTO/strip optimization profile
-│   └── tauri.conf.json             # App config, CSP & NSIS/MSI/DEB/RPM/AppImage/DMG rules
+│   └── tauri.conf.json             # App config, mainBinaryName, CSP & DEB/NSIS rules
 ├── tests/                          # Vitest integration & Phase 8 helper unit tests
 ├── version.json                    # Canonical version & identity metadata
 └── LICENSE                         # MIT License
@@ -448,16 +448,30 @@ sudo apt install libayatana-appindicator3-1 gnome-shell-extension-appindicator
 </details>
 
 <details>
-<summary><strong>⚠️ `libwebkit2gtk-4.1-dev` missing during `.deb` build on older Debian/Ubuntu</strong></summary>
+<summary><strong>🐧 Linux `.deb` launcher or shared library troubleshooting</strong></summary>
 
-Tauri 2 requires WebKitGTK `4.1` (`libwebkit2gtk-4.1-dev` / `libwebkit2gtk-4.1-0`), available natively on Ubuntu `22.04+`, Debian `12 (Bookworm)+`, and Pop!_OS `22.04+`. Run `sudo apt update` before installing build dependencies.
+1. Verify the installed binary and package contents (package name is `beam-drop`, executable is `beamdrop`):
+   ```bash
+   command -v beamdrop
+   dpkg -L beam-drop
+   ```
+2. Check for missing shared libraries:
+   ```bash
+   ldd "$(command -v beamdrop)" | grep "not found"
+   ```
+3. Inspect and validate the installed desktop entry:
+   ```bash
+   cat /usr/share/applications/BeamDrop.desktop
+   desktop-file-validate /usr/share/applications/BeamDrop.desktop
+   ```
+4. Launch `beamdrop` directly from a terminal to see any runtime errors on stderr.
 
 </details>
 
 <details>
-<summary><strong>🍏 macOS Gatekeeper warning on unsigned local builds</strong></summary>
+<summary><strong>⚠️ `libwebkit2gtk-4.1-dev` missing during `.deb` build on older Debian/Ubuntu</strong></summary>
 
-Right-click `/Applications/BeamDrop.app` → **Open**, or allow in **System Settings → Privacy & Security → Open Anyway**. Grant **Local Network** permission when prompted.
+Tauri 2 requires WebKitGTK `4.1` (`libwebkit2gtk-4.1-dev` / `libwebkit2gtk-4.1-0`), available natively on Ubuntu `22.04+`, Debian `12 (Bookworm)+`, and Pop!_OS `22.04+`. Run `sudo apt update` before installing build dependencies.
 
 </details>
 

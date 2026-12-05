@@ -43,22 +43,9 @@ jobs:
       - name: Audit npm dependencies
         run: npm audit --audit-level=high
 
-  rust-tauri:
-    name: Rust & Tauri (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            bundle_args: --bundles deb
-            artifact_path: src-tauri/target/release/bundle/deb/*.deb
-          - os: macos-latest
-            bundle_args: --bundles app
-            artifact_path: src-tauri/target/release/bundle/macos/*.app
-          - os: windows-latest
-            bundle_args: --bundles nsis
-            artifact_path: src-tauri/target/release/bundle/nsis/*.exe
-    runs-on: ${{ matrix.os }}
+  build-linux-deb:
+    name: Build Linux DEB
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -80,8 +67,7 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Install Linux Tauri system libraries
-        if: runner.os == 'Linux'
+      - name: Install Linux Tauri system libraries and validation tools
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -95,7 +81,12 @@ jobs:
             libssl-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
-            patchelf
+            patchelf \
+            desktop-file-utils \
+            xvfb
+
+      - name: Verify synchronized version metadata
+        run: node scripts/sync-version.mjs
 
       - name: Install frontend dependencies
         run: npm ci
@@ -122,12 +113,140 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --all-targets --all-features -- -D warnings
 
-      - name: Build Tauri production application
-        run: npx --yes "@tauri-apps/cli@^2.2.0" build ${{ matrix.bundle_args }}
+      - name: Build Tauri Debian package
+        run: npx --yes "@tauri-apps/cli@^2.2.0" build --bundles deb
 
-      - name: Upload CI build bundle
+      - name: Validate Debian package contents and installation
+        run: |
+          set -euo pipefail
+          APP_VERSION="$(node -p "require('./version.json').version")"
+          EXPECTED_DEB="src-tauri/target/release/bundle/deb/BeamDrop_${APP_VERSION}_amd64.deb"
+          test -f "$EXPECTED_DEB"
+
+          dpkg-deb --info "$EXPECTED_DEB"
+          dpkg-deb --contents "$EXPECTED_DEB"
+
+          ARCH="$(dpkg-deb --field "$EXPECTED_DEB" Architecture)"
+          PKG_NAME="$(dpkg-deb --field "$EXPECTED_DEB" Package)"
+          test "$ARCH" = "amd64"
+          echo "Verified Debian Package='$PKG_NAME', Architecture='$ARCH'"
+
+          CONTENTS="$(dpkg-deb --contents "$EXPECTED_DEB")"
+          echo "$CONTENTS" | grep -E '^-rwx.*\./usr/bin/beamdrop$'
+          echo "$CONTENTS" | grep -E '\./usr/share/applications/.*\.desktop$'
+          echo "$CONTENTS" | grep -E '\./usr/share/icons/hicolor/.*/apps/beamdrop\.png$'
+
+          EXTRACT_DIR="$(mktemp -d)"
+          dpkg-deb -x "$EXPECTED_DEB" "$EXTRACT_DIR"
+          DESKTOP_FILE="$(find "$EXTRACT_DIR/usr/share/applications" -name '*.desktop' | head -n 1)"
+          test -n "$DESKTOP_FILE"
+          cat "$DESKTOP_FILE"
+          grep -Eq '^Exec=beamdrop(\s|$)' "$DESKTOP_FILE"
+          grep -Eq '^Icon=beamdrop$' "$DESKTOP_FILE"
+          desktop-file-validate "$DESKTOP_FILE"
+          rm -rf "$EXTRACT_DIR"
+
+          sudo apt-get install -y "./$EXPECTED_DEB"
+          BIN_PATH="$(command -v beamdrop)"
+          test "$BIN_PATH" = "/usr/bin/beamdrop"
+          file "$BIN_PATH" | grep -q 'ELF'
+          ldd "$BIN_PATH"
+          if ldd "$BIN_PATH" | grep -q 'not found'; then
+            echo "Missing shared libraries detected for $BIN_PATH"
+            exit 1
+          fi
+          dpkg -L "$PKG_NAME"
+
+          INSTALLED_DESKTOP="$(dpkg -L "$PKG_NAME" | grep '\.desktop$' | head -n 1)"
+          test -n "$INSTALLED_DESKTOP"
+          desktop-file-validate "$INSTALLED_DESKTOP"
+
+          SMOKE_DIR="$(mktemp -d)"
+          set +e
+          BEAMDROP_DATA_DIR="$SMOKE_DIR" timeout 5s xvfb-run -a beamdrop >/tmp/beamdrop-xvfb.log 2>&1
+          SMOKE_RC=$?
+          set -e
+          rm -rf "$SMOKE_DIR"
+          if [ "$SMOKE_RC" -ne 0 ] && [ "$SMOKE_RC" -ne 124 ]; then
+            cat /tmp/beamdrop-xvfb.log || true
+            exit "$SMOKE_RC"
+          fi
+
+      - name: Upload Linux DEB artifact
         uses: actions/upload-artifact@v7
         with:
-          name: beamdrop-ci-${{ matrix.os }}
-          path: ${{ matrix.artifact_path }}
+          name: beamdrop-linux-deb
+          path: src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  build-windows-exe:
+    name: Build Windows EXE
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Verify synchronized version metadata
+        run: node scripts/sync-version.mjs
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Build frontend production bundle
+        run: npm run build
+
+      - name: Check Rust formatting
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check
+
+      - name: Run Rust cargo check
+        working-directory: src-tauri
+        run: cargo check --all-targets
+
+      - name: Run Rust unit & integration tests
+        working-directory: src-tauri
+        run: cargo test --all-targets
+
+      - name: Run Rust Clippy linter
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Build Tauri Windows NSIS installer
+        run: npx --yes "@tauri-apps/cli@^2.2.0" build --bundles nsis
+
+      - name: Validate Windows EXE output
+        shell: pwsh
+        run: |
+          $version = node -p "require('./version.json').version"
+          $expectedExe = "src-tauri/target/release/bundle/nsis/BeamDrop_${version}_x64-setup.exe"
+          if (-not (Test-Path $expectedExe)) {
+            throw "Expected NSIS installer not found at $expectedExe"
+          }
+          Get-Item $expectedExe
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: beamdrop-windows-exe
+          path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
