@@ -7,7 +7,12 @@ pub async fn start_network_service(
     state: State<'_, AppState>,
     app_handle: AppHandle,
 ) -> Result<bool, String> {
+    let local = state.get_local_device();
     state.connection_manager.start_service(&app_handle)?;
+    state
+        .connection_manager
+        .start(local, state.trusted_devices_manager.clone(), Some(app_handle))
+        .await?;
     Ok(true)
 }
 

@@ -27,8 +27,8 @@ pub async fn update_device_name(
         .unwrap_or_else(|e| e.into_inner());
     let current_state = manager.current_state(&updated);
     if current_state.is_active {
-        let _ = manager.stop(&app_handle, &updated);
-        let _ = manager.start(app_handle, &updated);
+        manager.stop(&app_handle, &updated)?;
+        manager.start(app_handle, &updated)?;
     }
 
     Ok(updated)

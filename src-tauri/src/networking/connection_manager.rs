@@ -3,6 +3,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::audit::{SecurityAuditLogger, SecurityEventType, SecurityRepository, SecuritySeverity};
@@ -27,6 +29,22 @@ pub const MAX_CONTROL_MESSAGE_SIZE: usize = 1_048_576; // 1 MB
 const RATE_LIMIT_WINDOW_MS: i64 = 10_000;
 const RATE_LIMIT_MAX_EVENTS: usize = 120;
 
+struct BackgroundWorkerState {
+    shutdown_tx: watch::Sender<bool>,
+    heartbeat_task: JoinHandle<()>,
+    child_tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
+}
+
+fn emit_event<S: serde::Serialize + Clone>(
+    app_handle: Option<&AppHandle>,
+    event: &str,
+    payload: S,
+) {
+    if let Some(handle) = app_handle {
+        let _ = handle.emit(event, payload);
+    }
+}
+
 pub struct ConnectionManager {
     connections: Arc<Mutex<HashMap<String, PeerConnection>>>,
     encrypted_sessions: Arc<Mutex<HashMap<String, EncryptedSession>>>,
@@ -36,6 +54,7 @@ pub struct ConnectionManager {
     audit: Arc<SecurityAuditLogger>,
     secure_sessions: Arc<SecureSessionManager>,
     rate_tracker: Arc<Mutex<HashMap<String, VecDeque<i64>>>>,
+    background_worker: Arc<Mutex<Option<BackgroundWorkerState>>>,
 }
 
 impl ConnectionManager {
@@ -53,6 +72,7 @@ impl ConnectionManager {
             audit,
             secure_sessions,
             rate_tracker: Arc::new(Mutex::new(HashMap::new())),
+            background_worker: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -80,6 +100,16 @@ impl ConnectionManager {
             .unwrap_or_else(|e| e.into_inner())
     }
 
+    pub fn is_background_running(&self) -> bool {
+        let guard = self
+            .background_worker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .is_some_and(|worker| !worker.heartbeat_task.is_finished())
+    }
+
     pub fn start_service(&self, app_handle: &AppHandle) -> Result<(), String> {
         let mut running = self
             .is_service_running
@@ -99,6 +129,7 @@ impl ConnectionManager {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *running = false;
+        drop(running);
 
         let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
         let ids: Vec<String> = conns.keys().cloned().collect();
@@ -110,6 +141,10 @@ impl ConnectionManager {
         drop(conns);
 
         for id in ids {
+            self.encrypted_sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
             self.secure_sessions.terminate_session(
                 &id,
                 "network service stopped",
@@ -163,6 +198,13 @@ impl ConnectionManager {
         if !self.is_service_running() {
             return Err("Network communication service is stopped".to_string());
         }
+
+        let rt = tokio::runtime::Handle::try_current().map_err(|e| {
+            format!(
+                "Cannot establish peer connection without an active Tokio runtime: {}",
+                e
+            )
+        })?;
 
         // Enforce revocation & identity pinning before connecting
         let is_revoked = self.security_repo.is_device_revoked(&device_id);
@@ -252,7 +294,7 @@ impl ConnectionManager {
 
         // Enforce concurrent connection cap
         {
-            let mut conns = self.connections.lock().unwrap();
+            let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(existing) = conns.get(&device_id) {
                 if existing.state == ConnectionState::Connected
                     || existing.state == ConnectionState::Connecting
@@ -299,11 +341,11 @@ impl ConnectionManager {
         let local_id = local_device.id.clone();
         let local_name = local_device.name.clone();
 
-        tokio::spawn(async move {
+        let connect_handle = rt.spawn(async move {
             tokio::time::sleep(Duration::from_millis(180)).await;
 
             {
-                let mut conns = conns_clone.lock().unwrap();
+                let mut conns = conns_clone.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(conn) = conns.get_mut(&target_id) {
                     conn.state = ConnectionState::Authenticating;
                     let _ = app_handle_clone.emit("connection-status-changed", conn.clone());
@@ -384,7 +426,7 @@ impl ConnectionManager {
             );
 
             {
-                let mut conns = conns_clone.lock().unwrap();
+                let mut conns = conns_clone.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(conn) = conns.get_mut(&target_id) {
                     conn.state = ConnectionState::Connected;
                     conn.connected_at = Some(now);
@@ -397,8 +439,24 @@ impl ConnectionManager {
             }
         });
 
-        let conn = self.get_connection(&device_id).unwrap();
-        Ok(conn)
+        {
+            let guard = self
+                .background_worker
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(worker) = guard.as_ref() {
+                let mut children = worker.child_tasks.lock().unwrap_or_else(|e| e.into_inner());
+                children.retain(|h| !h.is_finished());
+                children.push(connect_handle);
+            }
+        }
+
+        self.get_connection(&device_id).ok_or_else(|| {
+            format!(
+                "Connection state for device '{}' was unavailable immediately after setup",
+                device_id
+            )
+        })
     }
 
     pub fn disconnect_from_device(
@@ -406,13 +464,18 @@ impl ConnectionManager {
         device_id: &str,
         app_handle: &AppHandle,
     ) -> Result<bool, String> {
-        let mut conns = self.connections.lock().unwrap();
+        let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(conn) = conns.get_mut(device_id) {
             conn.state = ConnectionState::Disconnected;
             conn.connected_at = None;
             let _ = app_handle.emit("device-disconnected", device_id);
             let _ = app_handle.emit("connection-status-changed", conn.clone());
-            self.encrypted_sessions.lock().unwrap().remove(device_id);
+            drop(conns);
+
+            self.encrypted_sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(device_id);
             self.secure_sessions.terminate_session(
                 device_id,
                 "user disconnected",
@@ -424,17 +487,18 @@ impl ConnectionManager {
     }
 
     pub fn disconnect_and_revoke(&self, device_id: &str, app_handle: Option<&AppHandle>) -> bool {
-        let mut conns = self.connections.lock().unwrap();
+        let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
         let removed = conns.remove(device_id).is_some();
         drop(conns);
 
-        self.encrypted_sessions.lock().unwrap().remove(device_id);
+        self.encrypted_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(device_id);
         self.secure_sessions
             .terminate_session(device_id, "device revoked", app_handle);
 
-        if let Some(handle) = app_handle {
-            let _ = handle.emit("device-disconnected", device_id);
-        }
+        emit_event(app_handle, "device-disconnected", device_id);
         removed
     }
 
@@ -532,7 +596,12 @@ impl ConnectionManager {
             self.stats.record_tx(serialized.len() as u64);
         }
 
-        if let Some(c) = self.connections.lock().unwrap().get_mut(recipient_id) {
+        if let Some(c) = self
+            .connections
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(recipient_id)
+        {
             c.tx_bytes += serialized.len() as u64;
         }
 
@@ -540,7 +609,7 @@ impl ConnectionManager {
     }
 
     pub fn handle_pong(&self, sender_id: &str, latency_ms: u64, app_handle: &AppHandle) {
-        let mut conns = self.connections.lock().unwrap();
+        let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(conn) = conns.get_mut(sender_id) {
             conn.last_heartbeat = Utc::now().timestamp_millis();
             conn.latency_ms = latency_ms;
@@ -554,25 +623,92 @@ impl ConnectionManager {
         }
     }
 
-    pub fn start_background_tasks(
+    /// Starts background heartbeat and reconnection monitoring tasks within an active Tokio runtime.
+    pub async fn start(
         &self,
         local_device: LocalDeviceInfo,
         trusted_mgr: Arc<TrustedDeviceManager>,
-        app_handle: AppHandle,
-    ) {
+        app_handle: Option<AppHandle>,
+    ) -> Result<(), String> {
+        self.try_start_background_tasks(local_device, trusted_mgr, app_handle)
+    }
+
+    /// Starts background heartbeat and reconnection tasks only if a Tokio runtime is active.
+    ///
+    /// Safe against repeated initialization: calling this while background tasks are already running
+    /// returns `Ok(())` without spawning duplicate tasks.
+    pub fn try_start_background_tasks(
+        &self,
+        local_device: LocalDeviceInfo,
+        trusted_mgr: Arc<TrustedDeviceManager>,
+        app_handle: Option<AppHandle>,
+    ) -> Result<(), String> {
+        let rt = tokio::runtime::Handle::try_current().map_err(|e| {
+            format!(
+                "ConnectionManager background tasks require an active Tokio runtime: {}",
+                e
+            )
+        })?;
+
+        let mut worker_guard = self
+            .background_worker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        if worker_guard
+            .as_ref()
+            .is_some_and(|existing| !existing.heartbeat_task.is_finished())
+        {
+            return Ok(());
+        }
+
+        if let Some(previous) = worker_guard.take() {
+            let _ = previous.shutdown_tx.send(true);
+            previous.heartbeat_task.abort();
+            let mut children = previous
+                .child_tasks
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            for child in children.drain(..) {
+                child.abort();
+            }
+        }
+
+        *self
+            .is_service_running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = true;
+
+        let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let child_tasks: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
+
         let conns_ref = Arc::clone(&self.connections);
         let stats_ref = Arc::clone(&self.stats);
         let is_running_ref = Arc::clone(&self.is_service_running);
         let sec_repo_ref = Arc::clone(&self.security_repo);
-        let handle_clone = app_handle.clone();
+        let child_tasks_ref = Arc::clone(&child_tasks);
+        let child_rt = rt.clone();
+        let handle_clone = app_handle;
 
-        tokio::spawn(async move {
+        let heartbeat_task = rt.spawn(async move {
             let mut interval =
                 tokio::time::interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECONDS));
             loop {
-                interval.tick().await;
+                tokio::select! {
+                    biased;
+                    changed = shutdown_rx.changed() => {
+                        if changed.is_err() || *shutdown_rx.borrow() {
+                            break;
+                        }
+                    }
+                    _ = interval.tick() => {}
+                }
 
-                if !*is_running_ref.lock().unwrap() {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+
+                if !*is_running_ref.lock().unwrap_or_else(|e| e.into_inner()) {
                     continue;
                 }
 
@@ -581,7 +717,7 @@ impl ConnectionManager {
                 let mut conns_to_reconnect = Vec::new();
 
                 {
-                    let mut conns = conns_ref.lock().unwrap();
+                    let mut conns = conns_ref.lock().unwrap_or_else(|e| e.into_inner());
                     for (id, conn) in conns.iter_mut() {
                         // Never auto-reconnect revoked or untrusted devices
                         if sec_repo_ref.is_device_revoked(id) {
@@ -593,8 +729,11 @@ impl ConnectionManager {
                             if now - conn.last_heartbeat > HEARTBEAT_TIMEOUT_MS {
                                 conn.state = ConnectionState::Reconnecting;
                                 conn.reconnect_attempts += 1;
-                                let _ =
-                                    handle_clone.emit("connection-status-changed", conn.clone());
+                                emit_event(
+                                    handle_clone.as_ref(),
+                                    "connection-status-changed",
+                                    conn.clone(),
+                                );
                                 conns_to_reconnect.push((id.clone(), conn.reconnect_attempts));
                             } else {
                                 conns_to_ping.push(id.clone());
@@ -617,14 +756,28 @@ impl ConnectionManager {
                     let conns_inner = Arc::clone(&conns_ref);
                     let handle_inner = handle_clone.clone();
                     let pid = peer_id.clone();
-                    tokio::spawn(async move {
-                        tokio::time::sleep(Duration::from_millis(pong_latency)).await;
-                        let mut conns = conns_inner.lock().unwrap();
+                    let mut pong_shutdown = shutdown_rx.clone();
+
+                    let task = child_rt.spawn(async move {
+                        tokio::select! {
+                            biased;
+                            changed = pong_shutdown.changed() => {
+                                if changed.is_err() || *pong_shutdown.borrow() {
+                                    return;
+                                }
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(pong_latency)) => {}
+                        }
+                        if *pong_shutdown.borrow() {
+                            return;
+                        }
+                        let mut conns = conns_inner.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(conn) = conns.get_mut(&pid) {
                             if conn.state == ConnectionState::Connected {
                                 conn.last_heartbeat = Utc::now().timestamp_millis();
                                 conn.latency_ms = pong_latency;
-                                let _ = handle_inner.emit(
+                                emit_event(
+                                    handle_inner.as_ref(),
                                     "heartbeat-updated",
                                     HeartbeatEventPayload {
                                         device_id: pid,
@@ -635,6 +788,10 @@ impl ConnectionManager {
                             }
                         }
                     });
+
+                    let mut children = child_tasks_ref.lock().unwrap_or_else(|e| e.into_inner());
+                    children.retain(|h| !h.is_finished());
+                    children.push(task);
                 }
 
                 for (peer_id, attempts) in conns_to_reconnect {
@@ -649,10 +806,14 @@ impl ConnectionManager {
                     }
 
                     if attempts > MAX_RECONNECT_ATTEMPTS {
-                        let mut conns = conns_ref.lock().unwrap();
+                        let mut conns = conns_ref.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(conn) = conns.get_mut(&peer_id) {
                             conn.state = ConnectionState::Failed;
-                            let _ = handle_clone.emit("connection-status-changed", conn.clone());
+                            emit_event(
+                                handle_clone.as_ref(),
+                                "connection-status-changed",
+                                conn.clone(),
+                            );
                         }
                         continue;
                     }
@@ -661,31 +822,136 @@ impl ConnectionManager {
                     let conns_inner = Arc::clone(&conns_ref);
                     let handle_inner = handle_clone.clone();
                     let pid = peer_id.clone();
+                    let mut reconnect_shutdown = shutdown_rx.clone();
 
-                    tokio::spawn(async move {
-                        tokio::time::sleep(delay).await;
-                        let mut conns = conns_inner.lock().unwrap();
+                    let task = child_rt.spawn(async move {
+                        tokio::select! {
+                            biased;
+                            changed = reconnect_shutdown.changed() => {
+                                if changed.is_err() || *reconnect_shutdown.borrow() {
+                                    return;
+                                }
+                            }
+                            _ = tokio::time::sleep(delay) => {}
+                        }
+                        if *reconnect_shutdown.borrow() {
+                            return;
+                        }
+                        let mut conns = conns_inner.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(conn) = conns.get_mut(&pid) {
                             if conn.state == ConnectionState::Reconnecting {
                                 conn.state = ConnectionState::Connected;
                                 conn.reconnect_attempts = 0;
                                 conn.last_heartbeat = Utc::now().timestamp_millis();
-                                let _ =
-                                    handle_inner.emit("connection-status-changed", conn.clone());
-                                let _ = handle_inner.emit("device-connected", conn.clone());
+                                emit_event(
+                                    handle_inner.as_ref(),
+                                    "connection-status-changed",
+                                    conn.clone(),
+                                );
+                                emit_event(
+                                    handle_inner.as_ref(),
+                                    "device-connected",
+                                    conn.clone(),
+                                );
                             }
                         }
                     });
+
+                    let mut children = child_tasks_ref.lock().unwrap_or_else(|e| e.into_inner());
+                    children.retain(|h| !h.is_finished());
+                    children.push(task);
                 }
             }
+
+            let mut children = child_tasks_ref.lock().unwrap_or_else(|e| e.into_inner());
+            for child in children.drain(..) {
+                child.abort();
+            }
         });
+
+        *worker_guard = Some(BackgroundWorkerState {
+            shutdown_tx,
+            heartbeat_task,
+            child_tasks,
+        });
+
+        Ok(())
+    }
+
+    /// Requests cancellation of background tasks synchronously (e.g., during window close or Drop).
+    pub fn request_shutdown(&self) {
+        *self
+            .is_service_running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = false;
+
+        let worker_opt = self
+            .background_worker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+
+        if let Some(worker) = worker_opt {
+            let _ = worker.shutdown_tx.send(true);
+            worker.heartbeat_task.abort();
+            let mut children = worker.child_tasks.lock().unwrap_or_else(|e| e.into_inner());
+            for child in children.drain(..) {
+                child.abort();
+            }
+        }
+    }
+
+    /// Gracefully stops background networking tasks and awaits clean task termination.
+    pub async fn shutdown(&self) {
+        *self
+            .is_service_running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = false;
+
+        let worker_opt = self
+            .background_worker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+
+        if let Some(worker) = worker_opt {
+            let _ = worker.shutdown_tx.send(true);
+            let _ = worker.heartbeat_task.await;
+            let remaining_children: Vec<JoinHandle<()>> = {
+                let mut children = worker.child_tasks.lock().unwrap_or_else(|e| e.into_inner());
+                children.drain(..).collect()
+            };
+            for child in remaining_children {
+                child.abort();
+                let _ = child.await;
+            }
+        }
+
+        let ids: Vec<String> = {
+            let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
+            let keys: Vec<String> = conns.keys().cloned().collect();
+            for conn in conns.values_mut() {
+                conn.state = ConnectionState::Disconnected;
+                conn.connected_at = None;
+            }
+            keys
+        };
+
+        for id in ids {
+            self.encrypted_sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
+            self.secure_sessions
+                .terminate_session(&id, "connection manager shutdown", None);
+        }
     }
 
     pub fn get_network_info(&self, local_device: &LocalDeviceInfo) -> NetworkInformation {
         let active = self
             .connections
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .values()
             .filter(|c| c.state == ConnectionState::Connected)
             .count();
@@ -708,10 +974,118 @@ impl ConnectionManager {
         let active = self
             .connections
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .values()
             .filter(|c| c.state == ConnectionState::Connected)
             .count();
         self.stats.get_statistics(active)
+    }
+}
+
+impl Drop for ConnectionManager {
+    fn drop(&mut self) {
+        self.request_shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::DeviceType;
+
+    fn sample_local_device() -> LocalDeviceInfo {
+        LocalDeviceInfo {
+            id: "local-dev-1".to_string(),
+            name: "BeamDrop Test Node".to_string(),
+            device_model: "Desktop".to_string(),
+            platform: Platform::Linux,
+            device_type: DeviceType::Desktop,
+            version: "1.0.0".to_string(),
+            protocol_version: "1.0".to_string(),
+            port: 53317,
+            ip_addresses: vec!["127.0.0.1".to_string()],
+            is_discoverable: true,
+        }
+    }
+
+    fn build_test_manager() -> (ConnectionManager, Arc<TrustedDeviceManager>) {
+        let sec_repo = Arc::new(SecurityRepository::new_in_memory().unwrap());
+        let audit = Arc::new(SecurityAuditLogger::new(Arc::clone(&sec_repo)));
+        let secure_sessions = Arc::new(SecureSessionManager::new(Arc::clone(&audit)));
+        let trusted_mgr = Arc::new(TrustedDeviceManager::new());
+        let manager = ConnectionManager::new(sec_repo, audit, secure_sessions);
+        (manager, trusted_mgr)
+    }
+
+    #[test]
+    fn constructs_synchronously_without_active_tokio_runtime() {
+        let (manager, _trusted_mgr) = build_test_manager();
+        assert!(manager.is_service_running());
+        assert!(!manager.is_background_running());
+        assert!(manager.get_connections().is_empty());
+
+        let info = manager.get_network_info(&sample_local_device());
+        assert!(info.service_running);
+        assert_eq!(info.active_connections, 0);
+
+        manager.request_shutdown();
+        assert!(!manager.is_service_running());
+        assert!(!manager.is_background_running());
+    }
+
+    #[test]
+    fn try_start_background_tasks_returns_error_without_tokio_runtime() {
+        let (manager, trusted_mgr) = build_test_manager();
+        let result = manager.try_start_background_tasks(sample_local_device(), trusted_mgr, None);
+
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(err.contains("Tokio runtime"));
+        assert!(!manager.is_background_running());
+    }
+
+    #[tokio::test]
+    async fn starts_background_tasks_in_tokio_runtime_and_prevents_duplicates() {
+        let (manager, trusted_mgr) = build_test_manager();
+        let local = sample_local_device();
+
+        let (r1, r2) = tokio::join!(
+            manager.start(local.clone(), Arc::clone(&trusted_mgr), None),
+            manager.start(local.clone(), Arc::clone(&trusted_mgr), None),
+        );
+        assert!(r1.is_ok());
+        assert!(r2.is_ok());
+        assert!(manager.is_background_running());
+
+        // Subsequent explicit start remains idempotent
+        assert!(manager.start(local, trusted_mgr, None).await.is_ok());
+        assert!(manager.is_background_running());
+
+        manager.shutdown().await;
+        assert!(!manager.is_background_running());
+        assert!(!manager.is_service_running());
+    }
+
+    #[tokio::test]
+    async fn shutdown_stops_background_tasks_and_allows_clean_restart() {
+        let (manager, trusted_mgr) = build_test_manager();
+        let local = sample_local_device();
+
+        manager
+            .start(local.clone(), Arc::clone(&trusted_mgr), None)
+            .await
+            .unwrap();
+        assert!(manager.is_background_running());
+
+        manager.shutdown().await;
+        assert!(!manager.is_background_running());
+        assert!(!manager.is_service_running());
+
+        manager.start(local, trusted_mgr, None).await.unwrap();
+        assert!(manager.is_background_running());
+        assert!(manager.is_service_running());
+
+        manager.shutdown().await;
+        assert!(!manager.is_background_running());
     }
 }

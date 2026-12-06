@@ -488,6 +488,13 @@ impl TransferManager {
     // --- Peer Acceptance / Rejection ---
 
     pub async fn handle_peer_accepted(&self, transfer_id: &str) -> Result<(), String> {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| {
+            format!(
+                "Cannot start outgoing transfer worker without an active Tokio runtime: {}",
+                e
+            )
+        })?;
+
         let mut session = {
             let mut lock = self
                 .active_sessions
@@ -525,7 +532,7 @@ impl TransferManager {
         let retry_count_current = self
             .retry_counters
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get(transfer_id)
             .copied()
             .unwrap_or(0);
@@ -549,7 +556,7 @@ impl TransferManager {
 
         let tx_id = transfer_id.to_string();
 
-        tokio::spawn(async move {
+        runtime.spawn(async move {
             // Wait fairly if queued behind higher-priority or earlier transfers
             while matches!(session.status, TransferStatus::Queued) {
                 if is_cancelled.load(Ordering::SeqCst) {

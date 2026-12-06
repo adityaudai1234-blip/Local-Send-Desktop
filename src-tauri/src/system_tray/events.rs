@@ -65,8 +65,14 @@ pub fn handle_tray_menu_event(app: &AppHandle, id: &str) {
         }
         "tray_quit" => {
             let state = app.state::<AppState>();
-            // Safely pause active transfers and flush metadata before exiting
+            // Safely pause active transfers, stop background tasks, and flush metadata before exiting
             state.transfer_manager.prepare_safe_shutdown();
+            state.connection_manager.request_shutdown();
+            state
+                .discovery_manager
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .shutdown_sync();
             app.exit(0);
         }
         _ => {}

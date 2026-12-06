@@ -43,9 +43,24 @@ pub fn run() {
             let state = app.state::<AppState>();
             let local = state.get_local_device();
             let trusted_mgr = state.trusted_devices_manager.clone();
-            state
-                .connection_manager
-                .start_background_tasks(local, trusted_mgr, handle.clone());
+            let conn_mgr = state.connection_manager.clone();
+            let diagnostics = state.diagnostics.clone();
+            let startup_handle = handle.clone();
+
+            tauri::async_runtime::spawn(async move {
+                if let Err(err) = conn_mgr
+                    .start(local, trusted_mgr, Some(startup_handle))
+                    .await
+                {
+                    diagnostics.log(
+                        crate::diagnostics::LogLevel::ERROR,
+                        "networking",
+                        "Failed to start connection manager background tasks",
+                        Some(&err),
+                    );
+                }
+            });
+
             state.transfer_manager.set_app_handle(handle.clone());
 
             // Clean up expired `.part` files on startup
@@ -97,6 +112,12 @@ pub fn run() {
                         system_tray::update_tray_status(app);
                     } else {
                         state.transfer_manager.prepare_safe_shutdown();
+                        state.connection_manager.request_shutdown();
+                        state
+                            .discovery_manager
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .shutdown_sync();
                     }
                 }
                 tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {

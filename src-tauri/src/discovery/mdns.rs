@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 use crate::models::{
     DeviceStatus, DeviceType, DiscoveredDevice, DiscoveryState, LocalDeviceInfo, Platform,
@@ -20,6 +22,8 @@ pub struct MdnsDiscoveryManager {
     is_active: bool,
     registered_instance: Option<String>,
     stop_signal: Option<Arc<AtomicBool>>,
+    shutdown_tx: Option<watch::Sender<bool>>,
+    task_handles: Vec<JoinHandle<()>>,
 }
 
 impl MdnsDiscoveryManager {
@@ -30,6 +34,8 @@ impl MdnsDiscoveryManager {
             is_active: false,
             registered_instance: None,
             stop_signal: None,
+            shutdown_tx: None,
+            task_handles: Vec::new(),
         }
     }
 
@@ -80,6 +86,13 @@ impl MdnsDiscoveryManager {
         if self.is_active {
             return Ok(self.current_state(local_device));
         }
+
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| {
+            format!(
+                "Cannot start mDNS discovery without an active Tokio runtime: {}",
+                e
+            )
+        })?;
 
         let daemon =
             ServiceDaemon::new().map_err(|e| format!("Failed to create mDNS daemon: {}", e))?;
@@ -132,16 +145,29 @@ impl MdnsDiscoveryManager {
         let stop_flag = Arc::new(AtomicBool::new(false));
         self.stop_signal = Some(Arc::clone(&stop_flag));
 
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        self.shutdown_tx = Some(shutdown_tx);
+
         let devices_cache = Arc::clone(&self.discovered_devices);
         let my_id = local_device.id.clone();
         let handle_clone = app_handle.clone();
         let stop_browse = Arc::clone(&stop_flag);
+        let mut browse_shutdown = shutdown_rx.clone();
 
-        tokio::spawn(async move {
+        let browse_task = runtime.spawn(async move {
             while !stop_browse.load(Ordering::SeqCst) {
-                let event = match receiver.recv_async().await {
-                    Ok(ev) => ev,
-                    Err(_) => break,
+                let event = tokio::select! {
+                    biased;
+                    changed = browse_shutdown.changed() => {
+                        if changed.is_err() || *browse_shutdown.borrow() {
+                            break;
+                        }
+                        continue;
+                    }
+                    recv_res = receiver.recv_async() => match recv_res {
+                        Ok(ev) => ev,
+                        Err(_) => break,
+                    }
                 };
                 match event {
                     ServiceEvent::ServiceResolved(info) => {
@@ -236,15 +262,24 @@ impl MdnsDiscoveryManager {
             }
         });
 
-        // Background TTL / Health check task — terminates cleanly when `stop()` flips `stop_flag`
+        // Background TTL / Health check task — terminates cleanly when `stop()` signals shutdown
         let ttl_cache = Arc::clone(&self.discovered_devices);
         let ttl_handle = app_handle.clone();
         let stop_ttl = Arc::clone(&stop_flag);
-        tokio::spawn(async move {
+        let mut ttl_shutdown = shutdown_rx;
+        let ttl_task = runtime.spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
             loop {
-                interval.tick().await;
-                if stop_ttl.load(Ordering::SeqCst) {
+                tokio::select! {
+                    biased;
+                    changed = ttl_shutdown.changed() => {
+                        if changed.is_err() || *ttl_shutdown.borrow() {
+                            break;
+                        }
+                    }
+                    _ = interval.tick() => {}
+                }
+                if stop_ttl.load(Ordering::SeqCst) || *ttl_shutdown.borrow() {
                     break;
                 }
                 let now = Utc::now().timestamp_millis();
@@ -264,6 +299,7 @@ impl MdnsDiscoveryManager {
             }
         });
 
+        self.task_handles = vec![browse_task, ttl_task];
         self.daemon = Some(daemon);
         self.is_active = true;
 
@@ -273,13 +309,17 @@ impl MdnsDiscoveryManager {
         Ok(state)
     }
 
-    pub fn stop(
-        &mut self,
-        app_handle: &AppHandle,
-        local_device: &LocalDeviceInfo,
-    ) -> Result<DiscoveryState, String> {
+    pub fn shutdown_sync(&mut self) {
         if let Some(flag) = self.stop_signal.take() {
             flag.store(true, Ordering::SeqCst);
+        }
+
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(true);
+        }
+
+        for handle in self.task_handles.drain(..) {
+            handle.abort();
         }
 
         if let Some(daemon) = self.daemon.take() {
@@ -290,6 +330,15 @@ impl MdnsDiscoveryManager {
         }
 
         self.is_active = false;
+    }
+
+    pub fn stop(
+        &mut self,
+        app_handle: &AppHandle,
+        local_device: &LocalDeviceInfo,
+    ) -> Result<DiscoveryState, String> {
+        self.shutdown_sync();
+
         let state = self.current_state(local_device);
         let _ = app_handle.emit("discovery:state-changed", &state);
 
@@ -333,6 +382,12 @@ impl Default for MdnsDiscoveryManager {
     }
 }
 
+impl Drop for MdnsDiscoveryManager {
+    fn drop(&mut self) {
+        self.shutdown_sync();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,5 +409,12 @@ mod tests {
         let instance = MdnsDiscoveryManager::safe_instance_name(&dev);
         assert!(instance.ends_with("-ab"));
         assert!(!instance.contains(' '));
+    }
+
+    #[test]
+    fn mdns_manager_constructs_and_shuts_down_synchronously_without_runtime() {
+        let mut manager = MdnsDiscoveryManager::new();
+        assert!(manager.get_discovered_devices().is_empty());
+        manager.shutdown_sync();
     }
 }
