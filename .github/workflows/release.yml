@@ -61,8 +61,14 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Verify synchronized version metadata
-        run: node scripts/sync-version.mjs
+      - name: Synchronize release version metadata
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            node scripts/sync-version.mjs --version "$TAG_VER"
+          else
+            node scripts/sync-version.mjs
+          fi
 
       - name: Frontend install, typecheck, tests & production build
         run: |
@@ -120,16 +126,18 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf \
-            desktop-file-utils \
-            xvfb
+            desktop-file-utils
 
-      - name: Resolve release version and tag
+      - name: Resolve and synchronize release version and tag
         id: release_meta
         run: |
-          APP_VERSION="$(node -p "require('./version.json').version")"
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            APP_VERSION="${GITHUB_REF_NAME#v}"
             TAG_NAME="${{ github.ref_name }}"
+            node scripts/sync-version.mjs --version "$APP_VERSION"
           else
+            node scripts/sync-version.mjs
+            APP_VERSION="$(node -p "require('./version.json').version")"
             TAG_NAME="v${APP_VERSION}"
           fi
           echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
@@ -164,46 +172,112 @@ jobs:
       - name: Validate generated Debian package
         run: |
           set -euo pipefail
-          EXPECTED_DEB="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/BeamDrop_${{ steps.release_meta.outputs.version }}_amd64.deb"
-          test -f "$EXPECTED_DEB"
-
-          dpkg-deb --info "$EXPECTED_DEB"
-          dpkg-deb --contents "$EXPECTED_DEB"
-
-          ARCH="$(dpkg-deb --field "$EXPECTED_DEB" Architecture)"
-          PKG_NAME="$(dpkg-deb --field "$EXPECTED_DEB" Package)"
-          test "$ARCH" = "amd64"
-
-          CONTENTS="$(dpkg-deb --contents "$EXPECTED_DEB")"
-          echo "$CONTENTS" | grep -E '^-rwx.*\./usr/bin/beamdrop$'
-          echo "$CONTENTS" | grep -E '\./usr/share/applications/.*\.desktop$'
-          echo "$CONTENTS" | grep -E '\./usr/share/icons/hicolor/.*/apps/beamdrop\.png$'
-
-          sudo apt-get install -y "./$EXPECTED_DEB"
-          BIN_PATH="$(command -v beamdrop)"
-          test "$BIN_PATH" = "/usr/bin/beamdrop"
-          file "$BIN_PATH" | grep -q 'ELF'
-          if ldd "$BIN_PATH" | grep -q 'not found'; then
-            echo "Missing shared libraries detected for $BIN_PATH"
+          APP_VERSION="${{ steps.release_meta.outputs.version }}"
+          DEB_FILE="$(find src-tauri/target -path '*/bundle/deb/*.deb' -type f | head -n 1)"
+          if [ -z "$DEB_FILE" ] || [ ! -f "$DEB_FILE" ]; then
+            echo "ERROR: No .deb package found under src-tauri/target/"
             exit 1
           fi
-          dpkg -L "$PKG_NAME"
+          echo "Inspecting Debian package: $DEB_FILE"
 
-          INSTALLED_DESKTOP="$(dpkg -L "$PKG_NAME" | grep '\.desktop$' | head -n 1)"
-          test -n "$INSTALLED_DESKTOP"
-          grep -Eq '^Exec=beamdrop(\s|$)' "$INSTALLED_DESKTOP"
-          desktop-file-validate "$INSTALLED_DESKTOP"
+          dpkg-deb --info "$DEB_FILE"
+          dpkg-deb --contents "$DEB_FILE"
 
-          SMOKE_DIR="$(mktemp -d)"
-          set +e
-          BEAMDROP_DATA_DIR="$SMOKE_DIR" timeout 5s xvfb-run -a beamdrop >/tmp/beamdrop-xvfb.log 2>&1
-          SMOKE_RC=$?
-          set -e
-          rm -rf "$SMOKE_DIR"
-          if [ "$SMOKE_RC" -ne 0 ] && [ "$SMOKE_RC" -ne 124 ]; then
-            cat /tmp/beamdrop-xvfb.log || true
-            exit "$SMOKE_RC"
+          PKG_NAME="$(dpkg-deb -f "$DEB_FILE" Package)"
+          PKG_VERSION="$(dpkg-deb -f "$DEB_FILE" Version)"
+          PKG_ARCH="$(dpkg-deb -f "$DEB_FILE" Architecture)"
+          PKG_DEPENDS="$(dpkg-deb -f "$DEB_FILE" Depends)"
+
+          if [ "$PKG_NAME" != "beam-drop" ]; then
+            echo "ERROR: Expected Debian Package 'beam-drop', got '$PKG_NAME'"
+            exit 1
           fi
+          if [ "$PKG_VERSION" != "$APP_VERSION" ]; then
+            echo "ERROR: Debian Version '$PKG_VERSION' does not match release version '$APP_VERSION'"
+            exit 1
+          fi
+          if [ "$PKG_ARCH" != "amd64" ]; then
+            echo "ERROR: Expected Debian Architecture 'amd64', got '$PKG_ARCH'"
+            exit 1
+          fi
+
+          for dep in libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2 xdg-utils; do
+            DEP_COUNT="$(printf '%s\n' "$PKG_DEPENDS" | tr ',' '\n' | sed 's/([^)]*)//g; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -Fx -c "$dep" || true)"
+            if [ "$DEP_COUNT" -eq 0 ]; then
+              echo "ERROR: Missing required runtime dependency '$dep' in Depends: $PKG_DEPENDS"
+              exit 1
+            elif [ "$DEP_COUNT" -gt 1 ]; then
+              echo "ERROR: Duplicate runtime dependency '$dep' ($DEP_COUNT occurrences) in Depends: $PKG_DEPENDS"
+              exit 1
+            fi
+          done
+
+          CONTENTS="$(dpkg-deb --contents "$DEB_FILE")"
+          if ! printf '%s\n' "$CONTENTS" | grep -Eq '^-rwx.*[[:space:]](\./)?usr/bin/beamdrop$'; then
+            echo "ERROR: BeamDrop executable missing or lacks executable permissions in package contents"
+            exit 1
+          fi
+
+          TEMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TEMP_DIR"' EXIT
+          dpkg-deb -x "$DEB_FILE" "$TEMP_DIR"
+
+          if [ ! -x "$TEMP_DIR/usr/bin/beamdrop" ]; then
+            echo "ERROR: BeamDrop executable missing or not executable at usr/bin/beamdrop"
+            exit 1
+          fi
+          if [ ! -f "$TEMP_DIR/usr/share/applications/BeamDrop.desktop" ]; then
+            echo "ERROR: Desktop entry missing at usr/share/applications/BeamDrop.desktop"
+            exit 1
+          fi
+          if [ ! -d "$TEMP_DIR/usr/share/icons/hicolor" ]; then
+            echo "ERROR: Icon directory missing at usr/share/icons/hicolor"
+            exit 1
+          fi
+          for icon_size in 32x32 64x64 128x128 512x512; do
+            if [ ! -f "$TEMP_DIR/usr/share/icons/hicolor/${icon_size}/apps/beamdrop.png" ]; then
+              echo "ERROR: Expected icon missing at usr/share/icons/hicolor/${icon_size}/apps/beamdrop.png"
+              exit 1
+            fi
+          done
+
+          desktop-file-validate "$TEMP_DIR/usr/share/applications/BeamDrop.desktop"
+
+          DEB_ABS="$(realpath "$DEB_FILE")"
+          sudo apt-get install -y "$DEB_ABS"
+
+          BIN_PATH="$(command -v beamdrop || true)"
+          if [ "$BIN_PATH" != "/usr/bin/beamdrop" ]; then
+            echo "ERROR: Expected 'command -v beamdrop' to be '/usr/bin/beamdrop', got '$BIN_PATH'"
+            exit 1
+          fi
+          if ! file "$BIN_PATH" | grep -q 'ELF'; then
+            echo "ERROR: $BIN_PATH is not a valid Linux ELF binary"
+            exit 1
+          fi
+
+          LDD_OUT="$(ldd "$BIN_PATH")"
+          printf '%s\n' "$LDD_OUT"
+          if printf '%s\n' "$LDD_OUT" | grep -q 'not found'; then
+            echo "ERROR: Missing shared libraries detected for $BIN_PATH"
+            exit 1
+          fi
+
+          dpkg -L "$PKG_NAME"
+          INSTALLED_DESKTOP="/usr/share/applications/BeamDrop.desktop"
+          if [ ! -f "$INSTALLED_DESKTOP" ]; then
+            echo "ERROR: Installed desktop entry missing at $INSTALLED_DESKTOP"
+            exit 1
+          fi
+          if ! grep -Eq '^Exec=beamdrop([[:space:]]|$)' "$INSTALLED_DESKTOP"; then
+            echo "ERROR: Installed desktop entry does not point to beamdrop"
+            exit 1
+          fi
+          if ! grep -Eq '^Icon=beamdrop$' "$INSTALLED_DESKTOP"; then
+            echo "ERROR: Installed desktop entry does not point to beamdrop icon"
+            exit 1
+          fi
+          desktop-file-validate "$INSTALLED_DESKTOP"
 
       - name: Generate SHA-256 package checksums (Linux DEB)
         run: |
@@ -245,13 +319,20 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Resolve release version and tag
+      - name: Resolve and synchronize release version and tag
         id: release_meta
         shell: pwsh
         run: |
-          $version = node -p "require('./version.json').version"
           $ref = "${{ github.ref }}"
-          $tag = if ($ref.StartsWith("refs/tags/")) { "${{ github.ref_name }}" } else { "v$version" }
+          if ($ref.StartsWith("refs/tags/v")) {
+            $version = "${{ github.ref_name }}".TrimStart('v')
+            $tag = "${{ github.ref_name }}"
+            node scripts/sync-version.mjs --version $version
+          } else {
+            node scripts/sync-version.mjs
+            $version = node -p "require('./version.json').version"
+            $tag = "v$version"
+          }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 

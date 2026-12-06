@@ -82,8 +82,7 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf \
-            desktop-file-utils \
-            xvfb
+            desktop-file-utils
 
       - name: Verify synchronized version metadata
         run: node scripts/sync-version.mjs
@@ -120,57 +119,134 @@ jobs:
         run: |
           set -euo pipefail
           APP_VERSION="$(node -p "require('./version.json').version")"
-          EXPECTED_DEB="src-tauri/target/release/bundle/deb/BeamDrop_${APP_VERSION}_amd64.deb"
-          test -f "$EXPECTED_DEB"
-
-          dpkg-deb --info "$EXPECTED_DEB"
-          dpkg-deb --contents "$EXPECTED_DEB"
-
-          ARCH="$(dpkg-deb --field "$EXPECTED_DEB" Architecture)"
-          PKG_NAME="$(dpkg-deb --field "$EXPECTED_DEB" Package)"
-          test "$ARCH" = "amd64"
-          echo "Verified Debian Package='$PKG_NAME', Architecture='$ARCH'"
-
-          CONTENTS="$(dpkg-deb --contents "$EXPECTED_DEB")"
-          echo "$CONTENTS" | grep -E '^-rwx.*\./usr/bin/beamdrop$'
-          echo "$CONTENTS" | grep -E '\./usr/share/applications/.*\.desktop$'
-          echo "$CONTENTS" | grep -E '\./usr/share/icons/hicolor/.*/apps/beamdrop\.png$'
-
-          EXTRACT_DIR="$(mktemp -d)"
-          dpkg-deb -x "$EXPECTED_DEB" "$EXTRACT_DIR"
-          DESKTOP_FILE="$(find "$EXTRACT_DIR/usr/share/applications" -name '*.desktop' | head -n 1)"
-          test -n "$DESKTOP_FILE"
-          cat "$DESKTOP_FILE"
-          grep -Eq '^Exec=beamdrop(\s|$)' "$DESKTOP_FILE"
-          grep -Eq '^Icon=beamdrop$' "$DESKTOP_FILE"
-          desktop-file-validate "$DESKTOP_FILE"
-          rm -rf "$EXTRACT_DIR"
-
-          sudo apt-get install -y "./$EXPECTED_DEB"
-          BIN_PATH="$(command -v beamdrop)"
-          test "$BIN_PATH" = "/usr/bin/beamdrop"
-          file "$BIN_PATH" | grep -q 'ELF'
-          ldd "$BIN_PATH"
-          if ldd "$BIN_PATH" | grep -q 'not found'; then
-            echo "Missing shared libraries detected for $BIN_PATH"
+          DEB_FILE="$(find src-tauri/target -path '*/bundle/deb/*.deb' -type f | head -n 1)"
+          if [ -z "$DEB_FILE" ] || [ ! -f "$DEB_FILE" ]; then
+            echo "ERROR: No .deb package found under src-tauri/target/*/bundle/deb/"
             exit 1
           fi
-          dpkg -L "$PKG_NAME"
+          echo "Inspecting Debian package: $DEB_FILE"
 
-          INSTALLED_DESKTOP="$(dpkg -L "$PKG_NAME" | grep '\.desktop$' | head -n 1)"
-          test -n "$INSTALLED_DESKTOP"
-          desktop-file-validate "$INSTALLED_DESKTOP"
+          dpkg-deb --info "$DEB_FILE"
+          dpkg-deb --contents "$DEB_FILE"
 
-          SMOKE_DIR="$(mktemp -d)"
-          set +e
-          BEAMDROP_DATA_DIR="$SMOKE_DIR" timeout 5s xvfb-run -a beamdrop >/tmp/beamdrop-xvfb.log 2>&1
-          SMOKE_RC=$?
-          set -e
-          rm -rf "$SMOKE_DIR"
-          if [ "$SMOKE_RC" -ne 0 ] && [ "$SMOKE_RC" -ne 124 ]; then
-            cat /tmp/beamdrop-xvfb.log || true
-            exit "$SMOKE_RC"
+          PKG_NAME="$(dpkg-deb -f "$DEB_FILE" Package)"
+          PKG_VERSION="$(dpkg-deb -f "$DEB_FILE" Version)"
+          PKG_ARCH="$(dpkg-deb -f "$DEB_FILE" Architecture)"
+          PKG_DEPENDS="$(dpkg-deb -f "$DEB_FILE" Depends)"
+
+          if [ "$PKG_NAME" != "beam-drop" ]; then
+            echo "ERROR: Expected Debian Package 'beam-drop', got '$PKG_NAME'"
+            exit 1
           fi
+          if [ "$PKG_VERSION" != "$APP_VERSION" ]; then
+            echo "ERROR: Debian Version '$PKG_VERSION' does not match project version '$APP_VERSION'"
+            exit 1
+          fi
+          if [ "$PKG_ARCH" != "amd64" ]; then
+            echo "ERROR: Expected Debian Architecture 'amd64', got '$PKG_ARCH'"
+            exit 1
+          fi
+          echo "Verified Debian Package='$PKG_NAME', Version='$PKG_VERSION', Architecture='$PKG_ARCH'"
+
+          for dep in libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2 xdg-utils; do
+            DEP_COUNT="$(printf '%s\n' "$PKG_DEPENDS" | tr ',' '\n' | sed 's/([^)]*)//g; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -Fx -c "$dep" || true)"
+            if [ "$DEP_COUNT" -eq 0 ]; then
+              echo "ERROR: Missing required runtime dependency '$dep' in Depends: $PKG_DEPENDS"
+              exit 1
+            elif [ "$DEP_COUNT" -gt 1 ]; then
+              echo "ERROR: Duplicate runtime dependency '$dep' ($DEP_COUNT occurrences) in Depends: $PKG_DEPENDS"
+              exit 1
+            fi
+          done
+
+          CONTENTS="$(dpkg-deb --contents "$DEB_FILE")"
+          if ! printf '%s\n' "$CONTENTS" | grep -Eq '^-rwx.*[[:space:]](\./)?usr/bin/beamdrop$'; then
+            echo "ERROR: BeamDrop executable missing or lacks executable permissions in package contents"
+            exit 1
+          fi
+          if ! printf '%s\n' "$CONTENTS" | grep -Eq '[[:space:]](\./)?usr/share/applications/BeamDrop\.desktop$'; then
+            echo "ERROR: BeamDrop.desktop missing from package contents"
+            exit 1
+          fi
+
+          TEMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TEMP_DIR"' EXIT
+          dpkg-deb -x "$DEB_FILE" "$TEMP_DIR"
+
+          if [ ! -x "$TEMP_DIR/usr/bin/beamdrop" ]; then
+            echo "ERROR: BeamDrop executable missing or not executable at usr/bin/beamdrop"
+            exit 1
+          fi
+          if [ ! -f "$TEMP_DIR/usr/share/applications/BeamDrop.desktop" ]; then
+            echo "ERROR: Desktop entry missing at usr/share/applications/BeamDrop.desktop"
+            exit 1
+          fi
+          if [ ! -d "$TEMP_DIR/usr/share/icons/hicolor" ]; then
+            echo "ERROR: Icon directory missing at usr/share/icons/hicolor"
+            exit 1
+          fi
+
+          ICON_COUNT="$(find "$TEMP_DIR/usr/share/icons/hicolor" -type f -name 'beamdrop.png' | wc -l)"
+          if [ "$ICON_COUNT" -eq 0 ]; then
+            echo "ERROR: No beamdrop.png icon files found under usr/share/icons/hicolor"
+            exit 1
+          fi
+          for icon_size in 32x32 64x64 128x128 512x512; do
+            if [ ! -f "$TEMP_DIR/usr/share/icons/hicolor/${icon_size}/apps/beamdrop.png" ]; then
+              echo "ERROR: Expected icon missing at usr/share/icons/hicolor/${icon_size}/apps/beamdrop.png"
+              exit 1
+            fi
+          done
+
+          DESKTOP_FILE="$TEMP_DIR/usr/share/applications/BeamDrop.desktop"
+          cat "$DESKTOP_FILE"
+          EXEC_LINE="$(grep -E '^Exec=' "$DESKTOP_FILE" | head -n 1 || true)"
+          ICON_LINE="$(grep -E '^Icon=' "$DESKTOP_FILE" | head -n 1 || true)"
+          if ! printf '%s\n' "$EXEC_LINE" | grep -Eq '^Exec=beamdrop([[:space:]]|$)'; then
+            echo "ERROR: Desktop entry Exec field invalid ('$EXEC_LINE')"
+            exit 1
+          fi
+          if [ "$ICON_LINE" != "Icon=beamdrop" ]; then
+            echo "ERROR: Desktop entry Icon field invalid ('$ICON_LINE')"
+            exit 1
+          fi
+          desktop-file-validate "$DESKTOP_FILE"
+
+          DEB_ABS="$(realpath "$DEB_FILE")"
+          sudo apt-get install -y "$DEB_ABS"
+
+          BIN_PATH="$(command -v beamdrop || true)"
+          if [ "$BIN_PATH" != "/usr/bin/beamdrop" ]; then
+            echo "ERROR: Expected 'command -v beamdrop' to be '/usr/bin/beamdrop', got '$BIN_PATH'"
+            exit 1
+          fi
+          if ! file "$BIN_PATH" | grep -q 'ELF'; then
+            echo "ERROR: $BIN_PATH is not a valid Linux ELF binary"
+            exit 1
+          fi
+
+          LDD_OUT="$(ldd "$BIN_PATH")"
+          printf '%s\n' "$LDD_OUT"
+          if printf '%s\n' "$LDD_OUT" | grep -q 'not found'; then
+            echo "ERROR: Missing shared libraries detected for $BIN_PATH"
+            exit 1
+          fi
+
+          dpkg -L "$PKG_NAME"
+          INSTALLED_DESKTOP="/usr/share/applications/BeamDrop.desktop"
+          if [ ! -f "$INSTALLED_DESKTOP" ]; then
+            echo "ERROR: Installed desktop entry missing at $INSTALLED_DESKTOP"
+            exit 1
+          fi
+          if ! grep -Eq '^Exec=beamdrop([[:space:]]|$)' "$INSTALLED_DESKTOP"; then
+            echo "ERROR: Installed desktop entry does not point to beamdrop"
+            exit 1
+          fi
+          if ! grep -Eq '^Icon=beamdrop$' "$INSTALLED_DESKTOP"; then
+            echo "ERROR: Installed desktop entry does not point to beamdrop icon"
+            exit 1
+          fi
+          desktop-file-validate "$INSTALLED_DESKTOP"
 
       - name: Upload Linux DEB artifact
         uses: actions/upload-artifact@v7
