@@ -848,11 +848,7 @@ impl ConnectionManager {
                                     "connection-status-changed",
                                     conn.clone(),
                                 );
-                                emit_event(
-                                    handle_inner.as_ref(),
-                                    "device-connected",
-                                    conn.clone(),
-                                );
+                                emit_event(handle_inner.as_ref(), "device-connected", conn.clone());
                             }
                         }
                     });

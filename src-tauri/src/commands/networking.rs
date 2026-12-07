@@ -11,7 +11,11 @@ pub async fn start_network_service(
     state.connection_manager.start_service(&app_handle)?;
     state
         .connection_manager
-        .start(local, state.trusted_devices_manager.clone(), Some(app_handle))
+        .start(
+            local,
+            state.trusted_devices_manager.clone(),
+            Some(app_handle),
+        )
         .await?;
     Ok(true)
 }
