@@ -155,6 +155,9 @@ jobs:
         run: |
           node -e "if (process.env.TAURI_SIGNING_PRIVATE_KEY) { const fs = require('fs'); const p = 'src-tauri/tauri.conf.json'; const c = JSON.parse(fs.readFileSync(p, 'utf8')); c.bundle.createUpdaterArtifacts = true; fs.writeFileSync(p, JSON.stringify(c, null, 2) + '\n'); console.log('Enabled createUpdaterArtifacts for signed release'); } else { console.log('TAURI_SIGNING_PRIVATE_KEY not set; building unsigned installers'); }"
 
+      - name: Clear stale Debian bundle artifacts
+        run: rm -rf src-tauri/target/release/bundle/deb src-tauri/target/*/release/bundle/deb
+
       - name: Build & publish Linux DEB package
         uses: tauri-apps/tauri-action@v1
         env:

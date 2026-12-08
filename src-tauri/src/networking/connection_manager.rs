@@ -1,5 +1,6 @@
 use chrono::Utc;
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -55,6 +56,7 @@ pub struct ConnectionManager {
     secure_sessions: Arc<SecureSessionManager>,
     rate_tracker: Arc<Mutex<HashMap<String, VecDeque<i64>>>>,
     background_worker: Arc<Mutex<Option<BackgroundWorkerState>>>,
+    worker_start_count: AtomicUsize,
 }
 
 impl ConnectionManager {
@@ -73,6 +75,7 @@ impl ConnectionManager {
             secure_sessions,
             rate_tracker: Arc::new(Mutex::new(HashMap::new())),
             background_worker: Arc::new(Mutex::new(None)),
+            worker_start_count: AtomicUsize::new(0),
         }
     }
 
@@ -108,6 +111,10 @@ impl ConnectionManager {
         guard
             .as_ref()
             .is_some_and(|worker| !worker.heartbeat_task.is_finished())
+    }
+
+    pub fn background_start_count(&self) -> usize {
+        self.worker_start_count.load(Ordering::Relaxed)
     }
 
     pub fn start_service(&self, app_handle: &AppHandle) -> Result<(), String> {
@@ -870,6 +877,7 @@ impl ConnectionManager {
             heartbeat_task,
             child_tasks,
         });
+        self.worker_start_count.fetch_add(1, Ordering::Relaxed);
 
         Ok(())
     }
@@ -1052,10 +1060,12 @@ mod tests {
         assert!(r1.is_ok());
         assert!(r2.is_ok());
         assert!(manager.is_background_running());
+        assert_eq!(manager.background_start_count(), 1);
 
-        // Subsequent explicit start remains idempotent
+        // Subsequent explicit start remains idempotent and does not spawn a second loop
         assert!(manager.start(local, trusted_mgr, None).await.is_ok());
         assert!(manager.is_background_running());
+        assert_eq!(manager.background_start_count(), 1);
 
         manager.shutdown().await;
         assert!(!manager.is_background_running());
@@ -1072,6 +1082,7 @@ mod tests {
             .await
             .unwrap();
         assert!(manager.is_background_running());
+        assert_eq!(manager.background_start_count(), 1);
 
         manager.shutdown().await;
         assert!(!manager.is_background_running());
@@ -1080,6 +1091,7 @@ mod tests {
         manager.start(local, trusted_mgr, None).await.unwrap();
         assert!(manager.is_background_running());
         assert!(manager.is_service_running());
+        assert_eq!(manager.background_start_count(), 2);
 
         manager.shutdown().await;
         assert!(!manager.is_background_running());

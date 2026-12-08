@@ -113,7 +113,9 @@ jobs:
         run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Build Tauri Debian package
-        run: npx --yes "@tauri-apps/cli@^2.2.0" build --bundles deb
+        run: |
+          rm -rf src-tauri/target/release/bundle/deb src-tauri/target/*/release/bundle/deb
+          npx --yes "@tauri-apps/cli@^2.2.0" build --bundles deb
 
       - name: Validate Debian package contents and installation
         run: |
