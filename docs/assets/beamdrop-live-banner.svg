@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="100%" role="img" aria-label="BeamDrop live peer-to-peer encrypted LAN file transfer animation">
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1200" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#070B14"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#09111E"/>
+    </linearGradient>
+    <linearGradient id="border-grad" x1="0" y1="0" x2="1200" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#6366F1" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="beam-line" x1="255" y1="168" x2="945" y2="168" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="card-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E293B" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.95"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#38BDF8" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+    <path id="tx-forward" d="M 275 156 C 460 126, 740 126, 925 156"/>
+    <path id="tx-ack" d="M 925 184 C 740 214, 460 214, 275 184"/>
+  </defs>
+
+  <!-- Outer Frame -->
+  <rect x="2" y="2" width="1196" height="336" rx="20" fill="url(#bg-grad)" stroke="url(#border-grad)" stroke-width="2"/>
+  <rect x="2" y="2" width="1196" height="336" rx="20" fill="url(#grid)"/>
+
+  <!-- Top Header Strip -->
+  <text x="40" y="42" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.5">PEER-TO-PEER LOCAL NETWORK FILE &amp; FOLDER SHARING</text>
+  <g transform="translate(972, 22)">
+    <rect width="188" height="28" rx="14" fill="#064E3B" fill-opacity="0.55" stroke="#10B981" stroke-opacity="0.5"/>
+    <circle cx="18" cy="14" r="4.5" fill="#34D399">
+      <animate attributeName="opacity" values="1;0.3;1" dur="1.6s" repeatCount="indefinite"/>
+    </circle>
+    <text x="32" y="18.5" fill="#A7F3D0" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600">LAN Tunnel Encrypted</text>
+  </g>
+
+  <!-- Left mDNS Ripple Rings -->
+  <g transform="translate(170, 170)">
+    <circle r="54" fill="none" stroke="#38BDF8" stroke-width="1.5" opacity="0">
+      <animate attributeName="r" values="54;130" dur="3s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.55;0" dur="3s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="54" fill="none" stroke="#38BDF8" stroke-width="1.5" opacity="0">
+      <animate attributeName="r" values="54;130" dur="3s" begin="1.5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.55;0" dur="3s" begin="1.5s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- Right mDNS Ripple Rings -->
+  <g transform="translate(1030, 170)">
+    <circle r="54" fill="none" stroke="#34D399" stroke-width="1.5" opacity="0">
+      <animate attributeName="r" values="54;130" dur="3s" begin="0.6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.55;0" dur="3s" begin="0.6s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="54" fill="none" stroke="#34D399" stroke-width="1.5" opacity="0">
+      <animate attributeName="r" values="54;130" dur="3s" begin="2.1s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.55;0" dur="3s" begin="2.1s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- Transmission Paths -->
+  <use href="#tx-forward" fill="none" stroke="url(#beam-line)" stroke-width="2.5" stroke-opacity="0.45" stroke-dasharray="8 6">
+    <animate attributeName="stroke-dashoffset" from="56" to="0" dur="1.4s" repeatCount="indefinite"/>
+  </use>
+  <use href="#tx-ack" fill="none" stroke="#34D399" stroke-width="2" stroke-opacity="0.35" stroke-dasharray="6 8">
+    <animate attributeName="stroke-dashoffset" from="0" to="56" dur="1.8s" repeatCount="indefinite"/>
+  </use>
+
+  <!-- Live Encrypted File Chunk Packets (Sender -> Receiver) -->
+  <g filter="url(#glow)">
+    <rect x="-13" y="-7" width="26" height="14" rx="4" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1">
+      <animateMotion dur="2.4s" repeatCount="indefinite" rotate="auto">
+        <mpath href="#tx-forward"/>
+      </animateMotion>
+    </rect>
+    <rect x="-11" y="-6" width="22" height="12" rx="4" fill="#818CF8" stroke="#E0E7FF" stroke-width="1">
+      <animateMotion dur="2.4s" begin="0.8s" repeatCount="indefinite" rotate="auto">
+        <mpath href="#tx-forward"/>
+      </animateMotion>
+    </rect>
+    <rect x="-11" y="-6" width="22" height="12" rx="4" fill="#22D3EE" stroke="#CFFAFE" stroke-width="1">
+      <animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite" rotate="auto">
+        <mpath href="#tx-forward"/>
+      </animateMotion>
+    </rect>
+  </g>
+
+  <!-- Live SHA-256 ACK / Heartbeat Pong Packets (Receiver -> Sender) -->
+  <g filter="url(#glow)">
+    <circle r="5" fill="#34D399" stroke="#D1FAE5" stroke-width="1">
+      <animateMotion dur="2.8s" begin="0.3s" repeatCount="indefinite">
+        <mpath href="#tx-ack"/>
+      </animateMotion>
+    </circle>
+    <circle r="4.5" fill="#6EE7B7">
+      <animateMotion dur="2.8s" begin="1.7s" repeatCount="indefinite">
+        <mpath href="#tx-ack"/>
+      </animateMotion>
+    </circle>
+  </g>
+
+  <!-- Center Protocol Hub Badge -->
+  <g transform="translate(465, 96)">
+    <rect width="270" height="148" rx="14" fill="#0B1324" fill-opacity="0.92" stroke="#38BDF8" stroke-opacity="0.4" stroke-width="1.5"/>
+    <text x="135" y="28" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" font-weight="700">Direct Encrypted Stream</text>
+    <line x1="20" y1="39" x2="250" y2="39" stroke="#334155" stroke-width="1"/>
+    <text x="135" y="60" text-anchor="middle" fill="#38BDF8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11.5">mDNS UDP 5353  -&gt;  TCP 53317</text>
+    <text x="135" y="81" text-anchor="middle" fill="#A5B4FC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11.5">Ed25519 + X25519 + HKDF-SHA256</text>
+    <text x="135" y="102" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11.5">ChaCha20-Poly1305 / AES-256-GCM</text>
+    <!-- Live Progress Bar -->
+    <rect x="24" y="118" width="222" height="10" rx="5" fill="#1E293B"/>
+    <rect x="24" y="118" width="60" height="10" rx="5" fill="url(#beam-line)">
+      <animate attributeName="width" values="24;222;24" dur="3.6s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+
+  <!-- Left Sender Node Card -->
+  <g transform="translate(55, 86)">
+    <rect width="220" height="168" rx="16" fill="url(#card-grad)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.5"/>
+    <rect x="16" y="16" width="40" height="40" rx="10" fill="#0EA5E9" fill-opacity="0.2" stroke="#38BDF8" stroke-opacity="0.6"/>
+    <!-- Laptop/Desktop icon -->
+    <rect x="24" y="25" width="24" height="16" rx="2" fill="none" stroke="#67E8F9" stroke-width="2"/>
+    <line x1="21" y1="45" x2="51" y2="45" stroke="#67E8F9" stroke-width="2" stroke-linecap="round"/>
+    <text x="68" y="33" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700">Sender Desktop</text>
+    <text x="68" y="51" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11">Linux .deb / Win .exe</text>
+    <line x1="16" y1="68" x2="204" y2="68" stroke="#334155" stroke-width="1"/>
+    <text x="16" y="89" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">• Tauri 2 + Tokio Core</text>
+    <text x="16" y="110" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">• Adaptive Chunks (64K–4M)</text>
+    <text x="16" y="131" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">• OS Keyring Identity Pin</text>
+    <text x="16" y="152" fill="#38BDF8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11">STATUS: STREAMING</text>
+  </g>
+
+  <!-- Right Receiver Node Card -->
+  <g transform="translate(925, 86)">
+    <rect width="220" height="168" rx="16" fill="url(#card-grad)" stroke="#34D399" stroke-opacity="0.55" stroke-width="1.5"/>
+    <rect x="16" y="16" width="40" height="40" rx="10" fill="#10B981" fill-opacity="0.2" stroke="#34D399" stroke-opacity="0.6"/>
+    <!-- Peer shield/device icon -->
+    <path d="M36 23 L46 27 V35 C46 41 41.5 45.5 36 47 C30.5 45.5 26 41 26 35 V27 Z" fill="none" stroke="#6EE7B7" stroke-width="2"/>
+    <path d="M32 35 L35 38 L41 31" fill="none" stroke="#6EE7B7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="68" y="33" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700">Trusted Peer</text>
+    <text x="68" y="51" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11">Desktop / Android v1.0</text>
+    <line x1="16" y1="68" x2="204" y2="68" stroke="#334155" stroke-width="1"/>
+    <text x="16" y="89" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">• Path &amp; Symlink Sandbox</text>
+    <text x="16" y="110" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">• Atomic .part Staging</text>
+    <text x="16" y="131" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">• End-to-End SHA-256</text>
+    <text x="16" y="152" fill="#34D399" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11">STATUS: VERIFYING</text>
+  </g>
+
+  <!-- Bottom Feature Pills -->
+  <g transform="translate(55, 282)">
+    <rect x="0" y="0" width="205" height="32" rx="8" fill="#1E293B" stroke="#334155"/>
+    <text x="102.5" y="20" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">Zero Cloud / LAN Only</text>
+
+    <rect x="221" y="0" width="215" height="32" rx="8" fill="#1E293B" stroke="#334155"/>
+    <text x="328.5" y="20" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">QR + 6-Digit SAS Pairing</text>
+
+    <rect x="452" y="0" width="225" height="32" rx="8" fill="#1E293B" stroke="#334155"/>
+    <text x="564.5" y="20" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">Crash-Safe .part Recovery</text>
+
+    <rect x="693" y="0" width="205" height="32" rx="8" fill="#1E293B" stroke="#334155"/>
+    <text x="795.5" y="20" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">WAL SQLite Audit Log</text>
+
+    <rect x="914" y="0" width="176" height="32" rx="8" fill="#1E293B" stroke="#334155"/>
+    <text x="1002" y="20" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">.deb &amp; NSIS .exe</text>
+  </g>
+</svg>

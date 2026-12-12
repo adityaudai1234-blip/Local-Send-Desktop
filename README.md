@@ -21,12 +21,18 @@
 [![Zero Cloud](https://img.shields.io/badge/Cloud%20Relay-Zero%20%2F%20LAN%20Only-1E293B?style=flat-square&logo=wifi&logoColor=white)](#-core-features)
 [![CI Workflow](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=flat-square&logo=github-actions&logoColor=white)](.github/workflows/ci.yml)
 
+[How It Works](#-how-beamdrop-works-live-pipeline) •
+[Architecture](#%EF%B8%8F-system--runtime-architecture) •
 [Download & Install](#-how-to-download--install) •
 [Create `.deb` Package](#-how-to-create-a-deb-package-debian--ubuntu) •
 [Core Features](#-core-features) •
 [Security](#-security--privacy-architecture) •
 [Development](#-development--testing) •
 [Troubleshooting](#-troubleshooting)
+
+<br /><br />
+
+<img src="docs/assets/beamdrop-live-banner.svg" alt="BeamDrop Live Peer-to-Peer Encrypted LAN File Transfer Animation" width="100%" />
 
 </div>
 
@@ -54,6 +60,51 @@ Send single files, multi-gigabyte archives, or deeply nested folder trees direct
 | **Queue & History** | 📊 | Priority-aware transfer scheduler, pause/resume/cancel/retry, persistent WAL-mode SQLite history, filtering, statistics, and CSV/JSON export. |
 | **Desktop Polish** | 🖥️ | System tray quick menu, native OS notifications, Light/Dark/System themes, UI scaling, keyboard shortcuts (`Ctrl/Cmd+O/Shift+O/K/Q`), and onboarding wizard. |
 | **Signed Updates** | 🚀 | Release channels (`Stable`, `Beta`, `Development`), HTTPS-only manifest checks, semver downgrade blocking, Ed25519 verification, and sanitized diagnostic export. |
+
+---
+
+## ⚡ How BeamDrop Works (Live Pipeline)
+
+<div align="center">
+  <img src="docs/assets/beamdrop-how-it-works-live.svg" alt="How BeamDrop Works — Live End-to-End 4-Stage Pipeline and Wire Sequence" width="100%" />
+</div>
+
+BeamDrop moves files from peer discovery to verified disk storage in **four deterministic stages** without touching any cloud infrastructure:
+
+### 1. Local LAN Discovery (`UDP 5353`)
+- On launch, `MdnsDiscoveryManager` broadcasts and browses `_beamdrop._tcp.local.` (plus `_localsend._tcp.local.` compatibility) over LAN multicast.
+- Discovered devices emit `discovery:device-discovered` events to the UI with device name, platform, local IP, and listening port (`53317`).
+- **Zero Implicit Trust**: mDNS advertisements only establish presence — stale peers expire after a `90s` TTL, and users can also pair manually by IP/port (`Add Device`) when multicast is restricted.
+
+### 2. Ephemeral QR Pairing & Identity Pinning
+- Displaying a pairing QR code generates a single-use `UUIDv4` session ID and a **300-second (5-minute)** ephemeral payload (`beamdrop-pairing` `v1.0`) containing the device's **Ed25519** public key and SHA-256 fingerprint — never the private key.
+- Scanning the QR via webcam (`jsQR`) or pasting the payload lets both sides independently compute an identical **6-digit visual Short Authentication String (SAS)** (`SHA-256(sessionId + clientPub + serverPub) mod 1,000,000`).
+- Once confirmed by the user, the peer's public key is pinned in local SQLite (`IdentityPinOutcome::TrustedMatch`), blocking future impersonation or silent key swaps.
+
+### 3. Forward-Secret Encrypted Session (`TCP 53317`)
+- Active peer sessions run an authenticated handshake with fresh ephemeral **X25519 ECDH** keys and **HKDF-SHA256** key derivation producing directional session keys (`BDC1`/`BDC2` for control frames, `BDF1`/`BDF2` for file chunks).
+- Every packet is encrypted with **ChaCha20-Poly1305** / **AES-256-GCM** AEAD using strictly monotonic 12-byte sequence nonces and a ±120s timestamp/UUID anti-replay window.
+- `ConnectionManager` maintains persistent connections via periodic heartbeat ping/pong probes and exponential backoff reconnects.
+
+### 4. Streaming Chunk Transfer & Atomic Verification
+- **Protocol Sequence**: `TRANSFER_REQUEST` → `TRANSFER_ACCEPTED` (or `TRANSFER_REJECTED`) → `TRANSFER_STARTED` → per-file `FILE_METADATA` → binary-framed `FILE_CHUNK` packets → `FILE_VERIFICATION` → `TRANSFER_PROGRESS` / `TRANSFER_COMPLETED`.
+- **Adaptive Chunking**: Chunks scale dynamically (`64 KB – 4 MB`) using pooled buffers and `ConcurrencyCoordinator` semaphores so large folders stream with low memory overhead.
+- **Crash-Safe Atomic Writes**: Incoming bytes write strictly inside the confined destination directory into `<sanitized_name>.<transfer_id>.part`, updating a streaming **SHA-256** digest on the fly. Only after `FILE_VERIFICATION` matches is the `.part` file atomically promoted to its final path (with collision-safe `(1)`, `(2)` renaming); mismatches or cancellations delete `.part` files immediately.
+
+---
+
+## 🏗️ System & Runtime Architecture
+
+<div align="center">
+  <img src="docs/assets/beamdrop-architecture-live.svg" alt="BeamDrop Tauri 2, Tokio Async Runtime, Native Rust Core, and React 19 Architecture" width="100%" />
+</div>
+
+| Layer | Key Modules | Responsibilities |
+| :--- | :--- | :--- |
+| **Frontend UI** | `src/pages/*`, `src/stores/*`, `src/services/tauriBridge.ts` | React 19 + TypeScript + Tailwind v4 UI, Zustand state hydration, live transfer speed graphs, QR generator/scanner, and typed Tauri IPC commands/events. |
+| **Tauri 2 + Tokio Runtime** | `src-tauri/src/lib.rs`, `networking/connection_manager.rs`, `discovery/mdns.rs`, `transfers/manager.rs` | `AppState::new()` builds managers synchronously on the main thread; `.setup()` spawns async workers via `tauri::async_runtime::spawn` inside Tauri's Tokio `1.x` runtime; `watch` channels & tracked `JoinHandle`s enforce clean shutdown on exit. |
+| **Security & Crypto Core** | `src-tauri/src/crypto/*`, `security/*` | OS Keyring Ed25519 identity persistence (`keyring`), X25519 + HKDF-SHA256 session engine, `zeroize` key clearing on drop, redacting diagnostic logger, and strict CSP. |
+| **Filesystem & SQLite** | `src-tauri/src/folders/*`, `transfers/*`, `history/*` | Path-traversal / Windows reserved-name / symlink-escape rejection, recursive directory manifest builder, and 3 WAL-mode SQLite databases (`beamdrop_data.sqlite`, `beamdrop_transfers.sqlite`, `beamdrop_security.sqlite`) with pre-migration backups. |
 
 ---
 
@@ -88,8 +139,8 @@ Send single files, multi-gigabyte archives, or deeply nested folder trees direct
 ### Option 2: Download Source Code
 
 ```bash
-git clone https://github.com/beamdrop-app/beamdrop.git
-cd beamdrop
+git clone https://github.com/adityaudai1234-blip/Local-Send-Desktop.git
+cd Local-Send-Desktop
 ```
 
 > Or download the `.zip` / `.tar.gz` source archive from the repository page and extract it, then open a terminal inside the extracted folder.
@@ -359,38 +410,44 @@ Deep-dive documentation: [`SECURITY_ARCHITECTURE.md`](SECURITY_ARCHITECTURE.md) 
 ## 🗂️ Project Structure
 
 ```text
-beamdrop/
+Local-Send-Desktop/
 ├── .github/workflows/
-│   ├── ci.yml                    # Ubuntu .deb + Windows .exe CI build & validation
-│   └── release.yml               # Release build, SHA-256 checksums & draft publishing
+│   ├── ci.yml                              # Ubuntu .deb + Windows .exe CI build & validation
+│   └── release.yml                         # Release build, SHA-256 checksums & draft publishing
 ├── docs/
-│   ├── INSTALLATION_GUIDE.md       # Linux .deb + Windows .exe install, verify & troubleshooting
-│   ├── USER_GUIDE.md               # Pairing, sending, folders & troubleshooting guide
-│   ├── DEVELOPER_GUIDE.md          # Build pipeline, signing & updater manifest spec
-│   └── RELEASE_CHECKLIST.md        # Pre-release QA & security sign-off checklist
+│   ├── assets/
+│   │   ├── beamdrop-live-banner.svg        # Animated hero peer-to-peer LAN tunnel diagram
+│   │   ├── beamdrop-how-it-works-live.svg  # Animated 4-stage pipeline & wire sequence SVG
+│   │   └── beamdrop-architecture-live.svg  # Animated Tauri 2 + Tokio + Rust + React diagram
+│   ├── INSTALLATION_GUIDE.md               # Linux .deb + Windows .exe install, verify & troubleshooting
+│   ├── USER_GUIDE.md                       # Pairing, sending, folders & troubleshooting guide
+│   ├── DEVELOPER_GUIDE.md                  # Build pipeline, signing & updater manifest spec
+│   ├── REAL_WORLD_TEST_CHECKLIST.md        # Multi-device LAN & crash-recovery QA checklist
+│   └── RELEASE_CHECKLIST.md                # Pre-release QA & security sign-off checklist
 ├── public/
-│   └── beamdrop-icon.svg           # Vector application emblem
+│   └── beamdrop-icon.svg                   # Vector application emblem
 ├── scripts/
-│   ├── generate-icons.py           # Deterministic PNG / ICO / ICNS icon generator
-│   └── sync-version.mjs            # Single-source version synchronization script
-├── src/                            # React 19 + TypeScript + Tailwind v4 frontend
-│   ├── components/                 # Common modals, layout, discovery & transfer UI
-│   ├── data/releaseInfo.ts         # Synced version, release notes & license credits
-│   ├── pages/                      # Dashboard, Devices, Transfers, History, Settings
-│   ├── services/tauriBridge.ts     # Typed Tauri IPC bridge + runtime guards
-│   └── stores/                     # Zustand state stores
-├── src-tauri/                      # Rust + Tauri 2 native backend
-│   ├── icons/                      # Generated 32..512px PNGs, tray-icon, .ico, .icns
+│   ├── generate-icons.py                   # Deterministic PNG / ICO / ICNS icon generator
+│   └── sync-version.mjs                    # Single-source version synchronization script
+├── src/                                    # React 19 + TypeScript + Tailwind v4 frontend
+│   ├── components/                         # Common modals, layout, discovery & transfer UI
+│   ├── data/releaseInfo.ts                 # Synced version, release notes & license credits
+│   ├── pages/                              # Dashboard, Devices, Transfers, History, Settings
+│   ├── services/tauriBridge.ts             # Typed Tauri IPC bridge + runtime guards
+│   └── stores/                             # Zustand state stores
+├── src-tauri/                              # Rust + Tauri 2 native backend
+│   ├── icons/                              # Generated 32..512px PNGs, tray-icon, .ico, .icns
 │   ├── linux/
-│   │   ├── beamdrop.desktop        # Reference FreeDesktop .desktop entry
-│   │   └── beamdrop.desktop.hbs    # Tauri .deb desktop entry Handlebars template
-│   ├── windows/hooks.nsh           # NSIS uninstaller cleanup hooks
-│   ├── src/                        # Discovery, pairing, crypto, transfers, updater, DB
-│   ├── Cargo.toml                  # Rust deps & release LTO/strip optimization profile
-│   └── tauri.conf.json             # App config, mainBinaryName, CSP & DEB/NSIS rules
-├── tests/                          # Vitest integration & Phase 8 helper unit tests
-├── version.json                    # Canonical version & identity metadata
-└── LICENSE                         # MIT License
+│   │   ├── beamdrop.desktop                # Reference FreeDesktop .desktop entry
+│   │   └── beamdrop.desktop.hbs            # Tauri .deb desktop entry Handlebars template
+│   ├── windows/hooks.nsh                   # NSIS uninstaller cleanup hooks
+│   ├── src/                                # Discovery, pairing, crypto, transfers, updater, DB
+│   ├── tests/phase9_integration.rs         # Rust end-to-end protocol & security integration tests
+│   ├── Cargo.toml                          # Rust deps & release LTO/strip optimization profile
+│   └── tauri.conf.json                     # App config, mainBinaryName, CSP & DEB/NSIS rules
+├── tests/                                  # Vitest integration & Phase 8 helper unit tests
+├── version.json                            # Canonical version & identity metadata
+└── LICENSE                                 # MIT License
 ```
 
 ---
