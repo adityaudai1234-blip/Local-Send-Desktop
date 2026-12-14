@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bd-bg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </linearGradient>
+    <linearGradient id="bd-stroke" x1="64" y1="48" x2="448" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#0EA5E9" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="bd-beam-top" x1="128" y1="120" x2="392" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="bd-beam-bot" x1="120" y1="256" x2="384" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+  </defs>
+  <!-- Squircle container -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bd-bg)"/>
+  <rect x="27" y="27" width="458" height="458" rx="109" stroke="url(#bd-stroke)" stroke-width="6"/>
+  <!-- Upper right-pointing peer beam -->
+  <path d="M132 162H286L248 124C239 115 239 101 248 92C257 83 271 83 280 92L376 188C385 197 385 211 376 220L342 254H132C119 254 109 244 109 231V185C109 172 119 162 132 162Z" fill="url(#bd-beam-top)"/>
+  <!-- Lower left-pointing peer beam -->
+  <path d="M380 350H226L264 388C273 397 273 411 264 420C255 429 241 429 232 420L136 324C127 315 127 301 136 292L170 258H380C393 258 403 268 403 281V327C403 340 393 350 380 350Z" fill="url(#bd-beam-bot)"/>
+</svg>

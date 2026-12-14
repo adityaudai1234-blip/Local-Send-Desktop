@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" width="100%" role="img" aria-label="Animated Tauri 2, Tokio async runtime, Rust core, and React 19 architecture diagram">
+  <defs>
+    <linearGradient id="arch-bg" x1="0" y1="0" x2="1200" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#070B14"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <pattern id="arch-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#38BDF8" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect x="2" y="2" width="1196" height="426" rx="18" fill="url(#arch-bg)" stroke="#1E293B" stroke-width="2"/>
+  <rect x="2" y="2" width="1196" height="426" rx="18" fill="url(#arch-grid)"/>
+
+  <text x="36" y="40" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700">BeamDrop Runtime &amp; Module Architecture (Tauri 2 + Tokio + Rust + React 19)</text>
+  <text x="36" y="60" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5">Synchronous state construction on main thread, asynchronous worker execution on Tauri's Tokio runtime</text>
+
+  <!-- Layer 1: Frontend -->
+  <g transform="translate(36, 82)">
+    <rect width="1128" height="84" rx="12" fill="#0B1324" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.5"/>
+    <text x="20" y="26" fill="#38BDF8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">FRONTEND · REACT 19 + TYPESCRIPT + ZUSTAND + TAILWIND v4</text>
+    <g transform="translate(20, 38)" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">
+      <rect x="0" y="0" width="160" height="32" rx="7" fill="#1E293B" stroke="#334155"/>
+      <text x="80" y="20" text-anchor="middle" fill="#E2E8F0">Dashboard &amp; Devices</text>
+
+      <rect x="174" y="0" width="172" height="32" rx="7" fill="#1E293B" stroke="#334155"/>
+      <text x="260" y="20" text-anchor="middle" fill="#E2E8F0">QR Generator &amp; jsQR</text>
+
+      <rect x="360" y="0" width="180" height="32" rx="7" fill="#1E293B" stroke="#334155"/>
+      <text x="450" y="20" text-anchor="middle" fill="#E2E8F0">Transfer Queue &amp; Graph</text>
+
+      <rect x="554" y="0" width="176" height="32" rx="7" fill="#1E293B" stroke="#334155"/>
+      <text x="642" y="20" text-anchor="middle" fill="#E2E8F0">History &amp; Audit Log</text>
+
+      <rect x="744" y="0" width="168" height="32" rx="7" fill="#1E293B" stroke="#334155"/>
+      <text x="828" y="20" text-anchor="middle" fill="#E2E8F0">Settings &amp; Updater</text>
+
+      <rect x="926" y="0" width="162" height="32" rx="7" fill="#0C4A6E" stroke="#38BDF8" stroke-opacity="0.6"/>
+      <text x="1007" y="20" text-anchor="middle" fill="#E0F2FE">tauriBridge.ts (IPC)</text>
+    </g>
+  </g>
+
+  <!-- Vertical Animated IPC Connectors (Layer 1 <-> Layer 2) -->
+  <g>
+    <line x1="340" y1="166" x2="340" y2="206" stroke="#38BDF8" stroke-width="2" stroke-dasharray="4 4"/>
+    <line x1="600" y1="166" x2="600" y2="206" stroke="#818CF8" stroke-width="2" stroke-dasharray="4 4"/>
+    <line x1="860" y1="166" x2="860" y2="206" stroke="#34D399" stroke-width="2" stroke-dasharray="4 4"/>
+
+    <circle cx="340" cy="170" r="4" fill="#38BDF8">
+      <animate attributeName="cy" values="168;204;168" dur="1.8s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="600" cy="204" r="4" fill="#818CF8">
+      <animate attributeName="cy" values="204;168;204" dur="2.1s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="860" cy="170" r="4" fill="#34D399">
+      <animate attributeName="cy" values="168;204;168" dur="1.6s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- Layer 2: Tauri 2 + Tokio Async Runtime -->
+  <g transform="translate(36, 206)">
+    <rect width="1128" height="96" rx="12" fill="#131C31" stroke="#818CF8" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="20" y="26" fill="#A5B4FC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">TAURI 2 RUNTIME · AppState::new() (Sync) -&gt; setup() tauri::async_runtime::spawn (Tokio 1.x)</text>
+
+    <g transform="translate(20, 38)" font-family="ui-sans-serif, system-ui, sans-serif">
+      <rect x="0" y="0" width="260" height="44" rx="8" fill="#1E1B4B" stroke="#6366F1" stroke-opacity="0.6"/>
+      <text x="14" y="18" fill="#E0E7FF" font-size="12.5" font-weight="700">ConnectionManager::start()</text>
+      <text x="14" y="34" fill="#A5B4FC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="10.5">Heartbeat + Backoff + Watch Stop</text>
+
+      <rect x="276" y="0" width="260" height="44" rx="8" fill="#1E1B4B" stroke="#6366F1" stroke-opacity="0.6"/>
+      <text x="290" y="18" fill="#E0E7FF" font-size="12.5" font-weight="700">MdnsDiscoveryManager</text>
+      <text x="290" y="34" fill="#A5B4FC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="10.5">UDP 5353 Browse + 90s TTL Loop</text>
+
+      <rect x="552" y="0" width="260" height="44" rx="8" fill="#1E1B4B" stroke="#6366F1" stroke-opacity="0.6"/>
+      <text x="566" y="18" fill="#E0E7FF" font-size="12.5" font-weight="700">TransferManager + Queue</text>
+      <text x="566" y="34" fill="#A5B4FC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="10.5">Priority Scheduler + Semaphores</text>
+
+      <rect x="828" y="0" width="260" height="44" rx="8" fill="#1E1B4B" stroke="#6366F1" stroke-opacity="0.6"/>
+      <text x="842" y="18" fill="#E0E7FF" font-size="12.5" font-weight="700">System Tray &amp; Shutdown</text>
+      <text x="842" y="34" fill="#A5B4FC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="10.5">Safe Pause + Task Abort + Drop</text>
+    </g>
+  </g>
+
+  <!-- Vertical Animated Runtime Connectors (Layer 2 <-> Layer 3) -->
+  <g>
+    <line x1="215" y1="302" x2="215" y2="334" stroke="#34D399" stroke-width="2" stroke-dasharray="3 3"/>
+    <line x1="600" y1="302" x2="600" y2="334" stroke="#F59E0B" stroke-width="2" stroke-dasharray="3 3"/>
+    <line x1="985" y1="302" x2="985" y2="334" stroke="#38BDF8" stroke-width="2" stroke-dasharray="3 3"/>
+
+    <circle cx="215" cy="306" r="3.5" fill="#34D399">
+      <animate attributeName="cy" values="304;332;304" dur="1.7s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="600" cy="330" r="3.5" fill="#F59E0B">
+      <animate attributeName="cy" values="332;304;332" dur="1.9s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="985" cy="306" r="3.5" fill="#38BDF8">
+      <animate attributeName="cy" values="304;332;304" dur="1.5s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- Layer 3: Native Rust Core & Storage -->
+  <g transform="translate(36, 334)">
+    <rect width="1128" height="72" rx="12" fill="#0B1324" stroke="#10B981" stroke-opacity="0.45" stroke-width="1.5"/>
+    <text x="20" y="24" fill="#6EE7B7" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">NATIVE CORE · CRYPTOGRAPHY, FILESYSTEM SANDBOX &amp; LOCAL STORAGE</text>
+    <g transform="translate(20, 34)" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11" fill="#CBD5E1">
+      <rect x="0" y="0" width="258" height="26" rx="6" fill="#0F172A" stroke="#334155"/>
+      <text x="129" y="17" text-anchor="middle">Ed25519 / X25519 / Zeroize</text>
+
+      <rect x="274" y="0" width="260" height="26" rx="6" fill="#0F172A" stroke="#334155"/>
+      <text x="404" y="17" text-anchor="middle">OS Keyring (Secret Isolation)</text>
+
+      <rect x="550" y="0" width="262" height="26" rx="6" fill="#0F172A" stroke="#334155"/>
+      <text x="681" y="17" text-anchor="middle">Symlink &amp; Filename Sanitizer</text>
+
+      <rect x="828" y="0" width="260" height="26" rx="6" fill="#0F172A" stroke="#334155"/>
+      <text x="958" y="17" text-anchor="middle">3x WAL SQLite + Redacted Logs</text>
+    </g>
+  </g>
+</svg>
